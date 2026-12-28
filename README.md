@@ -1,92 +1,107 @@
 # Web Quantum Computer Simulator
 
-A browser-only quantum circuit simulator. A program is a list of quantum gates applied to qubits; the state
-vector is simulated locally in a Web Worker, so no program or result data is sent to a server.
+A lightweight, browser-only quantum circuit simulator. The whole UI is a full-screen, zoomable/pannable SVG
+circuit diagram with a minimal top toolbar (gate selector + simulation/edit actions + menu). Framework-free
+TypeScript + DOM + SVG, built and tested with **Bun**. The state-vector simulation runs locally in a Web
+Worker — no program or result data is sent to a server.
 
-Deployment is automated to GitHub Pages by the CI workflow in `.github/workflows/pipeline.yml`.
+Deployment to GitHub Pages is automated by `.github/workflows/pipeline.yml` (`bun install --frozen-lockfile`,
+typecheck, tests, build, deploy `dist/`).
 
-## Project direction
+## Features
 
-The project is being rewritten as a small static app:
+- **Full-screen circuit diagram**: horizontal qubit wires, time left → right, real gate symbols (controls,
+  targets, swap crosses, spanning multi-qubit connectors).
+- **Editing**: choose a gate from the **Gate** dropdown in the top bar, then click a wire to place it. Drag
+  a placed gate to move it in time or to other qubits (with a live preview); click it to change its
+  type/qubits, move it earlier/later, or delete it.
+- **Pan & zoom**: drag the background to pan, wheel/pinch to zoom, `Fit` (or `0`) to reset, `+`/`-` to zoom.
+- **Undo/redo**, complement (append the reversed program), clear, add/remove qubits, example circuits.
+- **Gate set**: `X`, `Y`, `Z`, `H`, `SP` (phase S), `T`, `√X`, `CX`, `CY`, `CZ`, `SWAP`, `√SWAP`, `CCX`
+  (Toffoli), `CSWAP`.
+- **Simulation**: typed-array (`Float64Array`) engine in a module Web Worker with throttled progress and
+  cancellation. Up to **20 qubits** (state space `2^n`).
+- **Results**: probability table with qubit values; low-probability outcomes are hidden (< 2%) and qubits
+  fixed across all outcomes get a synthetic 100% row.
+- **JSON import/export** with a versioned v2 format; legacy `Operation[]` JSON is still accepted.
+- **Share links** encode the program in the URL hash; opening one loads the circuit into the editor.
+- **Opt-in localStorage persistence** via Menu → “Remember program in this browser” (uncheck to remove).
 
-- **Bun** for tooling (package management, tests, build) instead of Node/npm.
-- **Framework-free TypeScript + SVG** instead of Angular.
-- A **zoomable/pannable 2D circuit diagram** as the primary editor, replacing the current 1D list and 2D table
-  views (JSON stays available for import/export).
-- A typed-array simulation core in a Web Worker for better performance at higher qubit counts.
+## Security change: URL automation removed
 
-The current Angular implementation is the behavioral reference for feature parity. Legacy program JSON
-(`{gn, qi}`), share links, and callback behavior will remain accepted, with a versioned `probability` results
-field planned. See [AGENTS.md](AGENTS.md) for the target architecture, phases, open decisions, and invariants.
+The legacy URL automation API has been **removed** for security reasons:
 
-## Features (current implementation)
+- Opening a URL never auto-runs a simulation and never sends results anywhere.
+- The callback URL API was removed (no external requests are ever made from the app).
+- A share link (`#p=<base64url program>`) only decodes and loads the program into the editor; the user must
+  explicitly press Simulate. Foreign or legacy hashes are ignored.
 
-- Gate set: `X`, `Y`, `Z`, `H`, `SP` (phase S), `T`, `CX`, `CY`, `CZ`, `SWAP`, `CCX` (Toffoli), `√X`, `√SWAP`, `CSWAP`.
-- Operation list (1D) and circuit table (2D) program editors.
-- JSON program editor, shareable links, and opt-in `localStorage` persistence.
-- Web Worker simulation with progress reporting and cancellation, plus a result table showing probabilities.
-- "Complement the program" shortcut that appends the reverse sequence of operations.
-- Automation URL API: pass a program (and an optional callback) in the URL hash to run it automatically.
+All computation stays in the browser. Local persistence is off unless the user opts in.
 
-## Quick start (current implementation)
+## Quick start
 
-Requires Node.js 20+ (CI uses 20.x). The rewrite moves tooling to Bun (see [AGENTS.md](AGENTS.md)).
+Requires [Bun](https://bun.sh/) (CI uses the latest release). No Node/npm/Angular tooling is required.
 
 ```bash
-npm ci
-npm start          # dev server on http://localhost:4200/
-npm test           # Jest unit tests
-npm run lint       # ESLint (runs with --fix)
-npm run build      # production build into dist/
+bun install
+bun run dev        # dev server on http://localhost:3000/
+bun test           # bun test unit + DOM smoke tests
+bun run typecheck  # tsc --noEmit
+bun run build      # production build into dist/ (relative asset paths for GitHub Pages)
+bun run preview    # serve dist/ on http://localhost:3000/
+bun run e2e        # Playwright E2E against dev + production preview servers
+bun run check      # typecheck + unit tests + build
 ```
 
-The production build uses base href `/web-quantum-computer-simulator/` (see `package.json`).
+One-time browser install for local E2E: `bunx --bun playwright install chromium`. Playwright E2E is also run
+in CI.
 
-`npm run e2e` is a legacy Protractor target and is not part of CI. `npm run d` is a personal release helper
-(pull, lint, test, build, commit, push) — do not run it unless you intend to commit and push.
+`bun run d` is a personal release helper (pull, check, commit, push) — do not run it unless you intend to
+commit and push.
 
 ## Program format
 
-A program is a JSON array of operations:
+Version 2 (authoritative, exported by the app):
 
 ```ts
+interface ProgramDocument {
+  version: 2;
+  qubits: number;              // 1..20, explicit circuit size
+  operations: Operation[];
+}
+
 interface Operation {
-  gn: GateName;  // gate name, e.g. "X", "H", "CX"
-  qi: number[];  // 0-based qubit indices in the gate's argument order
+  gn: GateName;                // e.g. "H", "CX"
+  qi: number[];                // 0-based qubits in the gate's argument order
 }
 ```
 
-Example: `[{"gn":"H","qi":[0]},{"gn":"CX","qi":[0,1]}]` prepares a Bell pair on qubits 0 and 1.
-All qubits start in `|0>`; the simulator sizes itself to the highest qubit index + 1. For multi-qubit gates,
-`qi` order matches the gate's input order (e.g. for `CX`, `qi[0]` is the control and `qi[1]` is the target).
+Example: `{"version":2,"qubits":2,"operations":[{"gn":"H","qi":[0]},{"gn":"CX","qi":[0,1]}]}` prepares a Bell
+pair. All qubits start in `|0>`; for multi-qubit gates `qi` order matches the gate's input order (for `CX`,
+`qi[0]` is the control and `qi[1]` is the target; `qi[0]` is the least-significant bit in basis indexes).
+Legacy JSON arrays of `{gn, qi}` are accepted on import and sized to the highest qubit + 1.
 
-## Automation / URL API
+## Share links
 
-Open:
+`#p=<base64url(compact v2 JSON)>` — generated by `Share` (copied to the clipboard). On page load the program is
+decoded into the editor and the hash is cleared; it never auto-simulates or calls external URLs.
+
+## Project layout
 
 ```text
-<origin>/#<URI-encoded program JSON>#<callback URL>
+src/
+  core/      framework-free typed-array engine: gates, state vector, validation, pure simulate(), result calc
+  worker/    message protocol, thin Web Worker adapter, main-thread client
+  ui/        store (undo/redo), pure layout, SVG renderer, pan/zoom controller, app shell, template/help
+  io/        v1/v2 program parsing, share-link hashing, opt-in localStorage, examples
+  main.ts    entry point
+  dev-server.ts  dev (Bun HTML bundling) and preview servers
+scripts/build.ts  builds app + worker into dist/
+e2e/app.e2e.ts    Playwright end-to-end tests (menu, gate selection, drag & drop, simulation)
+playwright.config.ts  runs tests against dev server and built preview server
 ```
-
-The two parts are separated by `#` characters (both URI-encoded when needed):
-
-- Program JSON — required.
-- Callback URL — optional. When the simulation finishes, the app sends a `GET` request to
-  `<callback URL><URI-encoded JSON results>`. The receiving server must allow the page origin (CORS).
-
-The results payload is an array of objects shaped `{ "propability": number, "values": (boolean | null)[] }`
-(the field name is currently spelled `propability` in the legacy API; a versioned `probability` field is planned
-with the rewrite). `values` uses `null`/empty for qubits that are not fixed across all outcomes.
-
-`sample-api-user/index.js` is a minimal callback server on port 12345 that prints incoming results.
-
-## Internals & contributing
-
-See [AGENTS.md](AGENTS.md) for the rework direction/phases, current architecture, data flow,
-coding/testing conventions, and legacy debt.
 
 ## License
 
-See the "Legal" section in the app for conditions and third-party licenses. The repository's `package.json`
-declares `UNLICENSED`.
-
+See the “Legal” section in the app. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND. The
+repository's `package.json` declares `UNLICENSED`.

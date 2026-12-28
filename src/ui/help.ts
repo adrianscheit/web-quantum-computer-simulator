@@ -1,0 +1,50 @@
+import { MAX_QUBITS, MIN_RESULT_PROBABILITY } from '../core/domain.ts';
+import { GATES } from '../core/gates.ts';
+import { escapeHtml } from './template.ts';
+
+export const helpHtml = (): string => {
+    const minPercent = `${MIN_RESULT_PROBABILITY * 100}%`;
+    const gateRows = GATES.map((gate) =>
+        `<tr><td><strong>${escapeHtml(gate.name)}</strong></td><td>${escapeHtml(gate.desc)}</td>`
+        + `<td>${gate.colspan}</td></tr>`,
+    ).join('');
+
+    return `
+<h3>Quick start</h3>
+<ul>
+  <li>Choose a gate from the <strong>Gate</strong> dropdown in the top bar, then click a wire to place it.</li>
+  <li>Drag a placed gate to move it in time or to another qubit; click it to edit its gate type/qubit arguments or delete it.</li>
+  <li>Drag the background to pan, use the mouse wheel / pinch to zoom, and press <kbd>Fit</kbd> to reset the view.</li>
+  <li>Press <kbd>Simulate</kbd> to run the circuit locally in a Web Worker; progress and results appear in the results panel.</li>
+  <li>All qubits start in |0&gt;. Results below ${minPercent} probability are hidden; qubits fixed across all outcomes are shown in a 100% row.</li>
+  <li>The simulator supports up to ${MAX_QUBITS} qubits; the state space grows as 2<sup>n</sup>.</li>
+</ul>
+<h3>Shortcuts</h3>
+<ul>
+  <li><kbd>Ctrl/⌘+Enter</kbd> simulate · <kbd>Ctrl/⌘+Z</kbd> undo · <kbd>Ctrl/⌘+Shift+Z</kbd> redo</li>
+  <li><kbd>Delete</kbd> remove selected gate · <kbd>←</kbd>/<kbd>→</kbd> move selected gate · <kbd>Esc</kbd> clear selection</li>
+  <li><kbd>+</kbd>/<kbd>−</kbd> zoom · <kbd>0</kbd> fit</li>
+</ul>
+<h3>Gates</h3>
+<table class="help-table">
+  <thead><tr><th>Name</th><th>Description</th><th>Qubits</th></tr></thead>
+  <tbody>${gateRows}</tbody>
+</table>
+<h3>Privacy &amp; security</h3>
+<p>
+  Everything runs in your browser. Programs are never uploaded to a server. The only network activity is
+  loading this static page. Share links encode the program in the URL hash and only load it into the editor —
+  they never auto-run simulations or call external URLs. Local persistence is opt-in via the Menu and can be
+  removed at any time by unchecking “Remember program in this browser”.
+</p>
+<h3>Legal</h3>
+<p>
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND. The author takes no responsibility for
+  anything, including correctness of calculations or external links. The software is free to use under the
+  repository's UNLICENSED terms. For scientific work, please reference this project.
+</p>
+<p>
+  Helpful background: <a href="https://en.wikipedia.org/wiki/Quantum_logic_gate" target="_blank" rel="noopener noreferrer">Quantum logic gate (Wikipedia)</a>.
+</p>
+`;
+};

@@ -1,0 +1,271 @@
+import type { Gate } from '../core/gates.ts';
+import type { CircuitLayout, LayoutGate } from './layout.ts';
+import { GEOMETRY, columnCenterX, qubitY, wireEndX, wireStartX } from './layout.ts';
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+export interface DragPreview {
+    fromIndex: number;
+    ghost: LayoutGate;
+}
+
+export interface RenderOptions {
+    selectedIndex?: number;
+    activeGateName?: string;
+    drag?: DragPreview;
+}
+
+export interface GateRenderState {
+    selected?: boolean;
+    dragging?: boolean;
+    ghost?: boolean;
+}
+
+const svgEl = <K extends keyof SVGElementTagNameMap>(
+    tag: K,
+    attributes: Record<string, string | number> = {},
+): SVGElementTagNameMap[K] => {
+    const element = document.createElementNS(SVG_NS, tag);
+    for (const [key, value] of Object.entries(attributes)) {
+        element.setAttribute(key, String(value));
+    }
+    return element;
+};
+
+const addText = (
+    parent: Element,
+    content: string,
+    attributes: Record<string, string | number>,
+): void => {
+    const text = svgEl('text', attributes);
+    text.textContent = content;
+    parent.append(text);
+};
+
+const appendMultiGateShapes = (
+    group: SVGGElement,
+    gate: Gate,
+    rows: number[],
+    cx: number,
+    stroke: string,
+    strokeWidth: number,
+): void => {
+    const yAt = (argumentIndex: number): number => qubitY(rows[argumentIndex] ?? 0);
+    const firstY = yAt(0);
+    const lastY = yAt(Math.max(rows.length - 1, 0));
+
+    group.append(svgEl('line', {
+        x1: cx, y1: firstY, x2: cx, y2: lastY,
+        stroke, 'stroke-width': strokeWidth,
+    }));
+
+    const addControl = (y: number): void => {
+        group.append(svgEl('circle', { cx, cy: y, r: 6, fill: '#0f172a', stroke }));
+    };
+    const addCross = (y: number, half: number = 11): void => {
+        group.append(svgEl('line', {
+            x1: cx - half, y1: y - half, x2: cx + half, y2: y + half,
+            stroke, 'stroke-width': 3,
+        }));
+        group.append(svgEl('line', {
+            x1: cx - half, y1: y + half, x2: cx + half, y2: y - half,
+            stroke, 'stroke-width': 3,
+        }));
+    };
+    const addPlusTarget = (y: number): void => {
+        const radius = 15;
+        group.append(svgEl('circle', {
+            cx, cy: y, r: radius, fill: '#ffffff', stroke, 'stroke-width': Math.max(strokeWidth, 1.6),
+        }));
+        group.append(svgEl('line', {
+            x1: cx - radius, y1: y, x2: cx + radius, y2: y, stroke, 'stroke-width': Math.max(strokeWidth, 1.6),
+        }));
+        group.append(svgEl('line', {
+            x1: cx, y1: y - radius, x2: cx, y2: y + radius, stroke, 'stroke-width': Math.max(strokeWidth, 1.6),
+        }));
+    };
+    const addMiniBox = (y: number, label: string): void => {
+        const size = 32;
+        group.append(svgEl('rect', {
+            x: cx - size / 2, y: y - size / 2, width: size, height: size, rx: 8,
+            fill: gate.color, stroke, 'stroke-width': Math.max(strokeWidth, 1.6),
+        }));
+        addText(group, label, {
+            x: cx, y: y + 1, 'text-anchor': 'middle', 'dominant-baseline': 'middle',
+            'font-size': 15, 'font-weight': 700, fill: '#0f172a', 'pointer-events': 'none',
+        });
+    };
+    const addHalf = (y: number): void => {
+        addText(group, '½', {
+            x: cx + 13, y: y - 9, 'font-size': 10, 'font-weight': 700,
+            fill: stroke, 'pointer-events': 'none',
+        });
+    };
+
+    switch (gate.name) {
+        case 'CX':
+            addControl(yAt(0));
+            addPlusTarget(yAt(1));
+            break;
+        case 'CY':
+            addControl(yAt(0));
+            addMiniBox(yAt(1), 'Y');
+            break;
+        case 'CZ':
+            addControl(yAt(0));
+            addMiniBox(yAt(1), 'Z');
+            break;
+        case 'SWAP':
+            addCross(yAt(0));
+            addCross(yAt(1));
+            break;
+        case '√SWAP':
+            addCross(yAt(0));
+            addCross(yAt(1));
+            addHalf(yAt(0));
+            addHalf(yAt(1));
+            break;
+        case 'CCX':
+            addControl(yAt(0));
+            addControl(yAt(1));
+            addPlusTarget(yAt(2));
+            break;
+        case 'CSWAP':
+            addControl(yAt(0));
+            addCross(yAt(1));
+            addCross(yAt(2));
+            break;
+        default: {
+            const top = Math.min(firstY, lastY) - GEOMETRY.gateSize / 2;
+            const height = Math.abs(lastY - firstY) + GEOMETRY.gateSize;
+            group.append(svgEl('rect', {
+                x: cx - GEOMETRY.gateSize / 2, y: top,
+                width: GEOMETRY.gateSize, height, rx: 10,
+                fill: gate.color, stroke, 'stroke-width': Math.max(strokeWidth, 1.6),
+            }));
+            addText(group, gate.name, {
+                x: cx, y: (firstY + lastY) / 2 + 1, 'text-anchor': 'middle', 'dominant-baseline': 'middle',
+                'font-size': 12, 'font-weight': 700, fill: '#0f172a', 'pointer-events': 'none',
+            });
+        }
+    }
+};
+
+const renderGate = (
+    parent: Element,
+    layoutGate: LayoutGate,
+    qubits: number,
+    state: GateRenderState = {},
+): void => {
+    const { operation, gate, error, column, opIndex } = layoutGate;
+    const selected = state.selected === true;
+    const ghost = state.ghost === true;
+    const cx = columnCenterX(column);
+    const rows = operation.qi.map((qi) => (Number.isInteger(qi) && qi >= 0 && qi < qubits ? qi : 0));
+    const displayRows = rows.length > 0 ? rows : [0];
+    const ys = displayRows.map(qubitY);
+    const firstY = Math.min(...ys);
+    const lastY = Math.max(...ys);
+
+    const classes = ['gate'];
+    if (selected) {
+        classes.push('selected');
+    }
+    if (error) {
+        classes.push('invalid');
+    }
+    if (state.dragging) {
+        classes.push('dragging');
+    }
+    if (ghost) {
+        classes.push('ghost');
+    }
+    const attributes: Record<string, string | number> = {
+        class: classes.join(' '),
+        'data-gate': operation.gn,
+    };
+    if (!ghost) {
+        attributes['data-op-index'] = opIndex;
+    }
+    const group = svgEl('g', attributes);
+    const stroke = selected ? '#2563eb' : ghost ? '#2563eb' : error ? '#dc2626' : '#334155';
+    const strokeWidth = selected || ghost ? 3 : error ? 2.5 : 1.5;
+
+    const title = svgEl('title');
+    const args = operation.qi.map((qi) => `q${qi}`).join(', ');
+    title.textContent = `#${opIndex + 1} ${operation.gn}${gate ? ` — ${gate.desc}` : ''}`
+        + `${args ? ` on ${args}` : ''}${error ? ` — ${error}` : ''}`;
+    group.append(title);
+
+    if (!gate) {
+        const size = GEOMETRY.gateSize;
+        group.append(svgEl('rect', {
+            x: cx - size / 2, y: firstY - size / 2, width: size, height: size, rx: 10,
+            fill: '#fee2e2', stroke, 'stroke-width': strokeWidth,
+        }));
+        addText(group, operation.gn.slice(0, 3), {
+            x: cx, y: firstY + 1, 'text-anchor': 'middle', 'dominant-baseline': 'middle',
+            'font-size': 11, 'font-weight': 700, fill: '#991b1b', 'pointer-events': 'none',
+        });
+    } else if (gate.colspan === 1) {
+        const size = GEOMETRY.gateSize;
+        const y = qubitY(displayRows[0]);
+        group.append(svgEl('rect', {
+            x: cx - size / 2, y: y - size / 2, width: size, height: size, rx: 10,
+            fill: gate.color, stroke, 'stroke-width': strokeWidth,
+        }));
+        const fontSize = gate.name.length >= 2 ? 14 : 19;
+        addText(group, gate.name, {
+            x: cx, y: y + 1, 'text-anchor': 'middle', 'dominant-baseline': 'middle',
+            'font-size': fontSize, 'font-weight': 700, fill: '#0f172a', 'pointer-events': 'none',
+        });
+    } else {
+        appendMultiGateShapes(group, gate, displayRows, cx, stroke, strokeWidth);
+    }
+
+    if (!ghost) {
+        const pad = 8;
+        group.append(svgEl('rect', {
+            x: cx - GEOMETRY.gateSize / 2 - pad,
+            y: firstY - GEOMETRY.gateSize / 2 - pad,
+            width: GEOMETRY.gateSize + pad * 2,
+            height: (lastY - firstY) + GEOMETRY.gateSize + pad * 2,
+            fill: 'transparent',
+            'pointer-events': 'all',
+        }));
+    }
+    parent.append(group);
+};
+
+/** Render the full circuit into the transformed world group. */
+export const renderCircuit = (
+    world: SVGGElement,
+    layout: CircuitLayout,
+    options: RenderOptions = {},
+): void => {
+    world.replaceChildren();
+    const endX = wireEndX(layout);
+
+    for (let qubit = 0; qubit < layout.qubits; ++qubit) {
+        const y = qubitY(qubit);
+        world.append(svgEl('line', {
+            x1: wireStartX(), y1: y, x2: endX, y2: y,
+            stroke: '#94a3b8', 'stroke-width': 2, class: 'wire',
+        }));
+        addText(world, `q${qubit}`, {
+            x: GEOMETRY.left - 36, y: y + 5,
+            'text-anchor': 'end', 'font-size': 16, 'font-weight': 700,
+            fill: '#475569', class: 'qubit-label',
+        });
+    }
+
+    for (const gate of layout.gates) {
+        renderGate(world, gate, layout.qubits, {
+            selected: gate.opIndex === options.selectedIndex,
+            dragging: gate.opIndex === options.drag?.fromIndex,
+        });
+    }
+    if (options.drag) {
+        renderGate(world, options.drag.ghost, layout.qubits, { ghost: true });
+    }
+};

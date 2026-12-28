@@ -1,210 +1,140 @@
 # AGENTS.md
 
-Agent-facing guide for this repository. User-facing setup and URL/API docs are in [README.md](README.md);
+Agent-facing guide for this repository. User-facing setup and program-format docs live in [README.md](README.md);
 do not duplicate them here.
 
-## Rework direction (current goal)
+## Stack
 
-The repo is being rewritten into a small static app:
+- **Runtime/tooling:** Bun (package manager, `bun test`, `bun run dev`, `bun run build`, `bun run preview`),
+  latest TypeScript with `tsc --noEmit`. No Node/npm/Angular/Jest/ESLint/Protractor tooling remains.
+- **UI:** framework-free TypeScript + DOM + SVG. No component framework or runtime dependencies.
+- **Tests:** `bun test` (unit + happy-dom DOM smoke tests) and Playwright E2E (`bun run e2e`) against both the
+  dev server and the built preview server.
+- **Simulation:** typed-array (`Float64Array`) state/gate matrices, ping-pong scratch buffers, pure
+  `simulate()` loop; thin module Web Worker (`src/worker/`).
+- **Deploy:** GitHub Pages via `.github/workflows/pipeline.yml` using `oven-sh/setup-bun@v2`. `dist/` is
+  built with relative asset paths (`./chunk-*.js`) so it works under the repo subpath.
+- **Code style (`.editorconfig`):** 4-space indent, single quotes, semicolons, max line length 160.
 
-- **Tooling:** Node/npm/Angular/Jest/Protractor → **Bun** (package manager, scripts, `bun test`, `bun build`;
-  `tsc --noEmit` for typecheck; likely Biome for lint/format; Playwright for e2e; `happy-dom` for DOM tests).
-- **UI:** Angular → **framework-free TypeScript + DOM + SVG** with a small explicit store and pure
-  layout/render modules. No component framework.
-- **Primary UX:** the 1D list + 2D table views → a **zoomable/pannable 2D circuit diagram** (horizontal qubit
-  wires, time left→right, real gate symbols, drag-and-drop editing). JSON stays as import/export; a compact
-  operation list/inspector is optional.
-- **Engine:** framework-free typed-array simulation core in a Web Worker: `Float64Array` state/gate matrices
-  with reused scratch buffers instead of `C` objects; pure testable `simulate(...)` loop; thin worker adapter.
-- **Compatibility:** keep accepting legacy `Operation[]` (`{gn, qi}`) programs and legacy URL/callback behavior;
-  add a versioned v2 program format and a compatibility plan for renaming `propability` → `probability`.
-- **Non-goals:** backend/server simulation, accounts, anything requiring program data to leave the browser.
-
-### Target layout (indicative)
-
-```text
-src/
-  core/          framework-free: complex/typed-array engine, gate registry, circuit model + validation,
-                 simulate(operations, qubits, onProgress), result calculation
-  worker/        thin Web Worker wrapper (message protocol, progress throttle, cancel)
-  ui/            vanilla TS: store/state, pure circuit layout, SVG renderer + pan/zoom controller,
-                 gate palette, inspector, results panel, JSON/QASM dialog
-  io/            program formats v1/v2, compressed share links, callback API, localStorage, QASM import/export
-  main.ts
-sample-api-user/ demo callback receiver
-```
-
-### Phases & next steps
-
-0. **Spikes & baseline**
-   - Verify Bun end-to-end: worker bundling (`new Worker(new URL('./worker.ts', import.meta.url))`), dev server,
-     `bun build`; fallback is Bun for tooling + Vite for dev/build.
-   - Generate golden fixtures from the current engine (all gates, Bell pair, teleportation, random circuits)
-     so the rewrite can be verified for parity before Angular is removed.
-   - Lock the MVP parity checklist: 14 gates, JSON import/export, validation, simulate/progress/cancel,
-     quick result, complement, share links, callback API, localStorage consent.
-1. **Core engine rewrite**
-   - Typed-array complex state/matrices, pure simulation loop, validation, result aggregation.
-   - Port `lib/*.spec.ts` to `bun test`; add parity tests against golden fixtures; document qubit-bit convention.
-2. **App shell + circuit diagram**
-   - Explicit store + undo/redo (snapshot or command stack); pure layout scheduling (time slots from qubit
-     dependencies, multi-qubit spans) with testable geometry output.
-   - SVG renderer (wires, gates, controls/targets/connectors), pan/zoom (wheel around cursor, drag, pinch,
-     fit/reset), palette drag/drop, select/edit/delete/reorder, JSON import/export modal.
-3. **Simulation UX + compatibility**
-   - Worker wiring, progress/cancel, result/probability view, quick result on the circuit.
-   - Legacy URL hash parsing + compressed share links; callback API with v2 `probability`;
-     guard invalid operations and surface qubit-limit errors in the UI.
-4. **Extras & polish**
-   - Parameterized rotation gates, QASM import/export, step-through/playback, probability bars/amplitudes/
-     Bloch spheres, shots/measurement, result export; keyboard/touch accessibility, optional PWA.
-5. **Decommission legacy**
-   - Remove Angular/Node configs and deps; switch CI to Bun (`oven-sh/setup-bun@v2`,
-     `bun install --frozen-lockfile`, typecheck, `bun test`, `bun run build`, deploy);
-     update README/AGENTS and delete `package-lock.json`/old tooling.
-
-### Open decisions (resolve during spikes)
-
-- Bun-only bundler/dev server vs Bun + Vite.
-- SVG first (recommended) vs Canvas renderer; revisit only if gate counts demand it.
-- Lint/format: Biome vs ESLint/Prettier; DOM tests: happy-dom + Playwright.
-- Exact v2 program format (explicit qubit count, parameters, metadata) and QASM scope.
-- API versioning window for `propability` → `probability` and URL/callback compatibility guarantees.
-- Default max qubits/warning policy and performance target (e.g. comfortable ~20 qubits in typed arrays).
-
-### Success criteria
-
-- Static build hosted on GitHub Pages with no Angular/Node runtime tooling left in the repo.
-- Engine parity with current behavior within tolerance; `bun test` green; Playwright covers pan/zoom,
-  gate add/edit/delete, simulation run, and share link.
-- Circuit diagram usable with mouse, touch, and keyboard; validation/progress/cancel/errors visible.
-- Hot simulation loop allocates no per-amplitude objects; qubit limits consistent between UI and worker.
-- Legacy programs/links/API remain accepted or have a documented migration path.
-
-## Current implementation (pre-rework — parity reference)
-
-> The sections below describe the existing Angular app being replaced. Keep its behavior and invariants in
-> mind for parity and compatibility until the rewrite lands.
-
-### Stack & layout
-
-- Angular 20, NgModule-based (`AppModule`), components are `standalone: false` (standalone/inject migration pending).
-- TypeScript 5.8 strict + `strictTemplates`; RxJS 7; zone.js; `@angular/cdk` only for `Clipboard`.
-- Tests: Jest 29 + `jest-preset-angular` 14 via `@angular-builders/jest`.
-- Build: `@angular-devkit/build-angular:application`; Web Worker compiled with `tsconfig.worker.json`.
-- CI (`.github/workflows/pipeline.yml`): `npm ci` → `npm test` → `npm run build` → deploy `dist/` to GitHub Pages.
-  Because CI uses `npm ci`, keep `package.json` and `package-lock.json` in sync.
-
-```text
-src/app/
-  domain.ts                     Shared types: GateName union, Operation, Result, StepperData, Gate2DView
-  lib/                          Framework-free simulation core (runs in UI and worker)
-    c.ts                        Complex arithmetic (in-place mutation; used as matrix/vector cell)
-    g.ts                        Gate: row-major C[] matrix, widthAndHeight, colspan, validation, matrix multiply
-    gates.ts                    Gate registry: `gates` array + `gatesMap` keyed by GateName
-    v.ts                        State vector: bit helpers, step(gate, qi), calcResults()
-    test-utils.ts               vectorsEquals() shared by specs
-  stepper.worker.ts             Web Worker simulation loop
-  services/
-    operations.service.ts       Source of truth for Operation[]; emits `operationsChange`
-    validated-operations.service.ts  Derived on each change: validatedOperations, qubitsQuantity, usedQubits
-  app.component.*               Root page: layout, JSON editor, consent/localStorage, simulation orchestration
-  view1d/                       Operation list view
-  view2d/ + view2d/gate/        2D circuit table view and cell
-  operation/                    Operation edit dialog
-  gate-select/ + default-gate/  Gate picker; gate-view/ gate preview
-  sample-code/                  Copy-to-clipboard code snippet (uses CDK Clipboard)
-  link/                         External link helper
-  utils/utils.ts                eventTargetValue(event)
-sample-api-user/index.js        Demo callback receiver for the URL API
-```
-
-### Commands (current Angular app)
-
-These apply until the rewrite switches scripts/CI to Bun (see phases above).
+## Commands
 
 | Goal | Command |
 | --- | --- |
-| Full test suite (CI-style) | `npx jest --ci` (fast, non-watch) |
-| Single test file | `npx jest src/app/lib/v.spec.ts` |
-| Tests via Angular builder | `npm test` |
-| Lint | `npm run lint` (runs `ng lint --fix`; `.eslintrc.json`) |
-| Production build | `npm run build` |
-| Dev server | `npm start` |
+| Install | `bun install` (CI: `bun install --frozen-lockfile`) |
+| Dev server | `bun run dev` (http://localhost:3000/) |
+| Tests | `bun test` |
+| E2E tests | `bun run e2e` (one-time: `bunx --bun playwright install chromium`) |
+| Typecheck | `bun run typecheck` |
+| Production build | `bun run build` |
+| Preview build | `bun run preview` |
+| Full check | `bun run check` |
 
-Do not run `npm run d` unless the user explicitly wants a commit + push. `npm run e2e` is legacy Protractor
-and not exercised by CI.
+Do not run `bun run d` unless the user explicitly wants a commit + push.
 
-### Data flow & invariants
+## Architecture & invariants
 
-- **Operations are the source of truth.** `OperationsService` exposes its live internal array through
-  `operations`; several components mutate it in place (`OperationComponent.close`, `View2dComponent.addQubitBefore`
-  / `deleteQubit`) and then call `emitChange()`. Nothing reacts until `emitChange()` is called.
-- `operationsChange` subscribers (set up in constructors, root lifetime, no unsubscribe): `AppComponent` (resets
-  results/quickResult, re-serializes `programJson`), `ValidatedOperationsService` (recomputes stats/validation),
-  `View2dComponent` (rebuilds `programGUI`).
-- **Validation** (`ValidatedOperation`): looks up gate in `gatesMap`, then `G.validateQubitIndexes` checks
-  `qi.length === colspan`, uniqueness, integer, `>= 0`, `< environment.maxQubitsQuantity`. Invalid operations are
-  kept in the list and highlighted. `AppComponent.simulate()` does **not** reject invalid operations, while the
-  worker assumes every gate exists (`gates[i]!`) — fix before extending simulation.
-- **Simulation:** each run creates a Worker (`new Worker(new URL('./stepper.worker', import.meta.url))`) and posts
-  `StepperData`. Worker starts from `V.newSimpleState(qubitsQuantity)` (all `|0>`), alternates two buffers while
-  applying `state.step(gate, qi, resultState)`, posts progress at most every ~300 ms, then sets
-  `progress = 1`, `results = state.calcResults()`, `endTime`. `calcResults` drops zero-amplitude basis states,
-  filters probabilities `<= 0.02`, prepends a synthetic probability-1 row for qubits that stay constant across all
-  outcomes, and sorts descending.
-- **Qubit limits:** `environment.maxQubitsQuantity` is `20` in dev and `32` in prod; the worker independently
-  aborts (logs `console.error`, posts nothing) when `qubitsQuantity > 32`. State space is `2^n`; above ~16 qubits
-  is noticeably slow. `V.takeBits`/`setBits` define the qubit-index→matrix-bit convention; multi-qubit gate `qi`
-  order is significant.
-- **Callback:** on completion `AppComponent` does an `HttpClient.get(callback + encodeURIComponent(JSON.stringify(results)))`;
-  CORS is the callback server's responsibility. URL-hash parsing happens in `AppComponent.ngOnInit` (see README).
-- **Persistence:** `localStorage` key `program` is written only after the user accepts the on-page consent
-  (`cookies` getter/setter); `beforeunload` persists when consent is set.
-- **Public JSON field `Result.propability`** is a typo baked into the results/callback API. Do not rename without
-  a backward-compatible migration.
+```text
+src/
+  core/
+    domain.ts      GateName union, GATE_NAMES order, Operation, Result { probability, values }, MAX_QUBITS=20
+    gates.ts       Gate registry (split re/im typed arrays), matrixMultiply, adjoint, GATES/gatesMap
+    state.ts       takeBits/setBits/applyGate, newState/emptyState, getQubitsValues, calcResults
+    validate.ts    validateQubitIndexes/validateOperation/validateProgram/qubitStats
+    simulate.ts    pure simulate({operations, qubitsQuantity, onProgress, shouldCancel, ...})
+  worker/
+    protocol.ts    WorkerRequest/WorkerResponse message types
+    simulation.worker.ts  message adapter around simulate()
+    client.ts      runSimulation() -> { cancel() }; worker URL is ./simulation.worker.js
+  ui/
+    store.ts       ProgramStore: immutable snapshots + undo/redo, qubit auto-growth, max qubit guard
+    layout.ts      pure scheduling into columns + geometry/point helpers
+    render.ts      SVG renderer (wires, gate symbols, control dots/targets/connectors, selections/errors)
+    panzoom.ts     pointer drag pan, wheel/pinch zoom around cursor, fit, background click
+    template.ts    app HTML template, escapeHtml, qubitRoleLabel
+    help.ts        Help/Legal modal content
+    app.ts         App orchestrator: DOM refs, events, inspector, results, modals, share, persistence, keys
+  io/
+    program.ts     parse v1 `Operation[]` and v2 `{version, qubits, operations}`, serialize v2
+    share.ts       #p=<base64url(v2)> encode/decode; load-only (no auto-run/callback)
+    storage.ts     opt-in localStorage helper (key `program`)
+    examples.ts    Bell pair, GHZ, Teleport |0>, Teleport |1>
+  main.ts          mounts App into #app
+  dev-server.ts    dev server (Bun HTML bundling + worker route) and static preview server
+scripts/build.ts   Bun.build app HTML + separate simulation.worker.js into dist/
+```
 
-### Adding or changing a gate
+- **Qubit/bit convention (parity-critical):** `takeBits` folds `qi` in argument order (first arg is the most
+  significant local bit); `setBits` writes local index low bit into the last `qi` entry. `values[0]` is qubit 0
+  (LSB). Keep this identical to the legacy Angular engine.
+- **`calcResults` parity:** drops zero amplitudes, prepends a synthetic probability-1 row with `undefined` for
+  non-constant qubits when multiple outcomes exist, filters `<= 0.02`, sorts descending. Field renamed from
+  legacy `propability` to `probability` (no results API remains).
+- **`simulate()` validates first:** unknown gates, wrong qubit counts, duplicate/negative/out-of-range qubits,
+  and `qubitsQuantity > MAX_QUBITS` throw descriptive errors. The UI validates before starting a worker and
+  selects/shows the offending operation; the worker also catches and posts an `error` message.
+- **Hot loop allocations:** `applyGate` writes into a reused `StateVector`; `simulate()` ping-pongs two
+  buffers. Do not introduce per-amplitude objects in `core/`.
+- **Worker build:** `scripts/build.ts` emits `dist/simulation.worker.js` next to the app bundle. `client.ts`
+  resolves it with `new URL('simulation.worker.js', document.baseURI)` (do **not** use `import.meta.url` — Bun's
+  dev server rewrites it to a `file://` source path and the browser blocks the Worker with a security error).
+  The dev server serves the bundled worker at `/simulation.worker.js` (and `/_bun/client/simulation.worker.js`
+  as an alias). Keep these in sync when changing build/dev scripts. E2E runs simulation in both dev and
+  preview modes to guard this.
+- **Store:** operations are immutable snapshots with snapshot undo/redo (max 100). Mutations throw on invalid
+  index/qubit limits; `app.ts` wraps them in `attempt()` and toasts errors. Adding/updating an operation
+  auto-grows `qubits` (never shrinks). Removing the last qubit is refused while in use.
+- **Layout:** gates are scheduled into columns; disjoint-qubit gates may share a column (safe: they commute).
+  Click/drop placement uses `pointToColumn`/`pointToQubit`/`qiForGateAtRow` and inserts before the first gate
+  scheduled in a later column.
+- **Security decision:** the legacy URL auto-simulation and callback API are **removed**. Never reintroduce
+  auto-running a hash program or making outbound requests. Share links `#p=` only load into the editor and the
+  hash is cleared with `history.replaceState`. Persistence is opt-in via the menu checkbox; unchecking clears
+  localStorage.
+- **Rendering/UI:** SVG world group is transformed by `PanZoom`; `renderCircuit` replaces only world children
+  and preserves the transform. Gate groups carry `data-op-index` for click selection. The top bar has a
+  `<select id="gate-select">` (no side palette); choosing a gate sets `activeGate`, and background pointerup
+  without drag triggers placement when active. Existing gates are dragged via pointer events on the gate
+  (`handleGatePointerDown` + window pointermove/up listeners) and relocated in one undo step with
+  `ProgramStore.relocateOperation`; a ghost gate previews the snapped target while the original is dimmed.
+  `findMoveTarget` searches candidate insertion positions and picks the layout column closest to the dragged
+  time slot. All user/JSON-derived strings inserted into HTML must be escaped with `escapeHtml`; SVG text uses
+  `textContent`. The top bar wraps (`flex-wrap`) instead of scrolling horizontally, keeping the Menu button and
+  its dropdown always visible; panels live inside `.stage` so they never overlap a wrapped top bar.
 
-1. Add the name to the `GateName` union in `src/app/domain.ts`.
-2. Add its matrix to `src/app/lib/gates.ts` (row-major, square, size `2^colspan`); `G` derives `colspan`.
-3. `gates.spec.ts` automatically verifies unitarity (`G * G† = I`) and reversibility on every basis state for all
-   registered gates — no per-gate test needed unless testing gate-specific behavior.
-4. Update user-facing gate lists/docs (`README.md`, app help text) if the gate set changes.
+## Adding or changing a gate
 
-### Testing conventions
+1. Add the name to `GATE_NAMES` in `src/core/domain.ts` (picker/export order).
+2. Define it in `src/core/gates.ts` (row-major square matrix, size `2^colspan`; `defineGate` validates).
+3. If it is multi-qubit, add its symbol to `appendMultiGateShapes` in `src/ui/render.ts` and role labels in
+   `qubitRoleLabel` (`src/ui/template.ts`), plus examples/help if appropriate.
+4. `src/core/gates.test.ts` automatically verifies unitarity and basis-state reversibility for all registered
+   gates.
 
-- `setup-jest.ts` calls `setupZoneTestEnv()` from `jest-preset-angular/setup-env/zone`; do not reintroduce the
-  deprecated `jest-preset-angular/setup-jest` import.
-- Shared test helpers live in `src/app/lib/test-utils.ts`. Never export helpers from a `*.spec.ts` file: importing
-  it re-registers that file's `describe`/`it` blocks in the importing suite.
-- Component specs use non-standalone `TestBed`: declare the component **and all child components used in its
-  template**, and `imports: [CommonModule]` when built-in pipes are used (e.g. `view2d` uses `number`).
-- `Clipboard` from `@angular/cdk/clipboard` is root-provided; component specs need no extra provider.
-- Core math is well unit-tested; component specs mostly assert creation; there is no `AppComponent` spec and no
-  worker test (extract worker logic into `lib/` to make it testable).
+## Testing conventions
 
-### Lint / tooling notes
+- Imports include `.ts` extensions (`allowImportingTsExtensions`); `verbatimModuleSyntax` is on (use `import
+  type` for types).
+- Core math, scheduling, store, and IO are pure and run under `bun test` directly.
+- DOM tests (`src/ui/app.test.ts`) use `happy-dom`: create a `Window`, assign `document`/`window`/`history`/
+  `localStorage`/`requestAnimationFrame` globals (no-op rAF for deterministic coordinates), mount a fresh
+  `<div id="app">` per test, and close the window in `afterAll`. They cover mount/render, gate-picker
+  placement via pointer events (background click), inspector edits, delete/undo, and examples; they do not
+  start a real Worker.
+- Playwright E2E (`e2e/app.e2e.ts`, `playwright.config.ts`, `testMatch: '**/*.e2e.ts'` so `bun test` ignores it)
+  runs two projects: `dev-chromium` (Bun dev server)
+  and `preview-chromium` (build + static preview). It verifies the menu stays in-viewport/unclipped on desktop
+  and narrow screens, gate selection + placement, gate drag & drop (qubit change and reordering in one undo
+  step), and a real worker simulation (50/50 Bell pair, no page errors). Run the CLI via
+  `bunx --bun playwright test` (package script `bun run e2e`); plain `node`/`bunx playwright` may not work in
+  restricted environments. WebServer `env` only sets `PORT`; keep `PORT` support in `src/dev-server.ts`.
+- Shared helpers live in `src/core/test-utils.ts`; never export helpers from `*.test.ts`.
 
-- ESLint config is `.eslintrc.json` (`@angular-eslint/recommended` + `@typescript-eslint`). Angular 20's
-  `prefer-standalone` and `prefer-inject` are set to **warn** (20 warnings, 0 errors) until the rework; other
-  rules are errors.
-- `tslint.json` was removed. Unused devDeps remain (see backlog); `ts-node` is only referenced by legacy
-  `e2e/protractor.conf.js`.
-- Style (`.editorconfig`): 4-space indent, single quotes, semicolons, max line length 160.
-- Components use selector prefix `app-`, kebab-case; outputs have no `on` prefix (`operationIndex`, `exit`,
-  `gateChange`); templates use Angular control flow (`@if`, `@for` with `track`).
-- Keep simulation math in `src/app/lib/` and framework-free so it runs inside the Web Worker.
+## Known limitations / next steps
 
-### Legacy debt to resolve or remove during the rewrite
+- No QASM import/export, parameterized rotations, step-through/playback, Bloch spheres, or shots yet.
+- Placement assigns contiguous qubit blocks; arbitrary mappings are done through the inspector.
+- Pan/zoom is not covered by automated tests (only indirectly via mount); add controller math tests if changing
+  pinch/zoom logic.
+- `src/worker/client.ts` has no unit test; the pure `simulate()` loop and message protocol are the tested core.
 
-- `AppComponent.simulate()` accepts invalid operations; the worker assumes valid gates (`gates[i]!`). Guard
-  before simulating in the new UI.
-- Worker aborts silently when `qubitsQuantity > 32` (logs only, posts no result, UI stays "in progress");
-  surface errors as a proper UI state.
-- `OperationsService` exposes a live mutable array mutated by views; replace with an immutable store + commands.
-- `Result.propability` typo is part of the legacy API; migrate deliberately (see open decisions).
-- `environment.maxQubitsQuantity` (dev 20 / prod 32) diverges from the worker's hard-coded 32; unify.
-- Dead/legacy tooling and deps: tslint/codelyzer, Protractor/e2e, ts-node, unused helpers (e.g. `C.new()`);
-  there is no `AppComponent` spec and no worker test.
-- Duplicated/noisy UI: 1D/2D views and repeated Simulate/Complement buttons — replaced by the new circuit UI.
+
