@@ -101,12 +101,15 @@ test('gate selector in top bar places gates and simulation runs in the worker', 
     await page.locator('[data-example="bell"]').click();
     await expect(page.locator('#world .gate')).toHaveCount(2);
 
+    await expect(page.locator('#btn-simulate')).toBeVisible();
     await page.locator('#btn-simulate').click();
     const results = page.locator('#results');
     await expect(results.locator('table')).toBeVisible({ timeout: 10_000 });
     await expect(results).toContainText('50%');
     await expect(results).toContainText('q0');
     await expect(results).toContainText('q1');
+    // Up-to-date results replace the Simulate button.
+    await expect(page.locator('#btn-simulate')).toBeHidden();
     expect(errors).toEqual([]);
 });
 

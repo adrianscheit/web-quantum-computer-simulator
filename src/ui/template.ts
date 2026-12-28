@@ -39,9 +39,6 @@ export const APP_TEMPLATE = `
         <span class="picker-label">Gate</span>
         <select id="gate-select" aria-label="Gate to place"></select>
       </label>
-      <button id="btn-simulate" class="primary" title="Run simulation (Ctrl+Enter)" aria-label="Simulate">
-        <span aria-hidden="true">▶</span><span class="btn-label">Simulate</span>
-      </button>
       <div class="qubit-control" title="Number of qubits">
         <button id="btn-remove-qubit" aria-label="Remove last qubit" title="Remove last qubit">−</button>
         <span id="qubit-label">Qubits: 2</span>
@@ -83,6 +80,17 @@ export const APP_TEMPLATE = `
     <div id="toast" class="toast" hidden></div>
     <aside id="inspector" class="panel inspector" hidden></aside>
     <section id="results" class="panel results" hidden></section>
+    <button id="btn-simulate" class="simulate-btn primary" title="Run simulation (Ctrl+Enter)" aria-label="Simulate">
+      <span aria-hidden="true">▶</span><span class="btn-label">Simulate</span>
+    </button>
+    <div id="sim-overlay" class="sim-overlay" hidden role="dialog" aria-modal="true" aria-label="Simulation in progress">
+      <div class="sim-dialog">
+        <strong>Simulating…</strong>
+        <div class="progress-track"><div id="sim-progress-bar" class="progress-bar"></div></div>
+        <p id="sim-progress-text" class="muted">Running… 0%</p>
+        <button type="button" id="btn-cancel-sim" class="danger">Cancel simulation</button>
+      </div>
+    </div>
   </main>
   <input type="file" id="file-open" accept=".json,application/json" hidden>
   <div id="modal" class="modal-backdrop" hidden>

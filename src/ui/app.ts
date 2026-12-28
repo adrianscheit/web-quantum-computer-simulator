@@ -119,6 +119,10 @@ export class App {
         | undefined;
     private simulation: SimulationState = { status: 'idle', progress: 0 };
     private simulationHandle: SimulationHandle | undefined;
+    /** Incremented on every program mutation so results can be marked stale. */
+    private programRevision = 0;
+    /** Program revision the displayed results were computed from. */
+    private resultRevision = -1;
     private persistEnabled = isPersistenceEnabled();
     private toastTimer: number | undefined;
     private layout: CircuitLayout | undefined;
@@ -217,10 +221,7 @@ export class App {
     }
 
     private handleStoreChange(): void {
-        if (this.simulation.status === 'done' || this.simulation.status === 'error'
-            || this.simulation.status === 'canceled') {
-            this.simulation = { status: 'idle', progress: 0 };
-        }
+        this.programRevision += 1;
         const state = this.store.getState();
         this.placementPreview = undefined;
         if (this.selectedIndex !== undefined && this.selectedIndex >= state.operations.length) {
@@ -266,14 +267,25 @@ export class App {
         this.updateHint();
         this.renderInspector(state);
         this.renderResults();
+        this.renderSimulationDialog();
+    }
+
+    /** True when the displayed results were computed from the current program. */
+    private isResultsFresh(): boolean {
+        return this.simulation.status === 'done'
+            && this.simulation.result !== undefined
+            && this.resultRevision === this.programRevision;
     }
 
     private renderToolbar(state: ProgramState): void {
         const simulateButton = byId<HTMLButtonElement>('btn-simulate');
-        simulateButton.disabled = this.simulation.status === 'running';
+        const running = this.simulation.status === 'running';
+        simulateButton.disabled = running;
+        // The button is only offered when no up-to-date results are on screen.
+        simulateButton.hidden = running || this.isResultsFresh();
         const simulateLabel = simulateButton.querySelector('.btn-label');
         if (simulateLabel) {
-            simulateLabel.textContent = this.simulation.status === 'running' ? 'Running…' : 'Simulate';
+            simulateLabel.textContent = 'Simulate';
         }
         byId('qubit-label').textContent = `Qubits: ${state.qubits}`;
         byId<HTMLButtonElement>('btn-undo').disabled = !this.store.canUndo;
@@ -383,22 +395,15 @@ export class App {
     private renderResults(): void {
         const panel = byId('results');
         const simulation = this.simulation;
-        if (simulation.status === 'idle') {
+        if (simulation.status === 'idle' || simulation.status === 'running') {
             panel.hidden = true;
             panel.replaceChildren();
+            panel.classList.remove('shifted');
             return;
         }
         panel.hidden = false;
-        if (simulation.status === 'running') {
-            const percent = Math.max(0, Math.min(100, simulation.progress * 100));
-            panel.innerHTML = `
-                <div class="panel-head"><strong>Simulation</strong></div>
-                <div class="progress-track"><div class="progress-bar" style="width:${percent.toFixed(1)}%"></div></div>
-                <p class="muted">Running… ${percent.toFixed(0)}%</p>
-                <button type="button" data-action="cancel-sim" class="danger">Cancel</button>
-            `;
-            return;
-        }
+        // Keep the panel clear of the bottom-right Simulate button when it is also visible.
+        panel.classList.toggle('shifted', !this.isResultsFresh());
         if (simulation.status === 'error') {
             panel.innerHTML = `
                 <div class="panel-head"><strong>Simulation error</strong>
@@ -421,6 +426,9 @@ export class App {
             panel.hidden = true;
             return;
         }
+        const stale = this.isResultsFresh()
+            ? ''
+            : '<span class="stale-badge" title="The circuit changed since these results were computed">Out of date</span>';
         const headerCells = data.usedQubits
             .map((used, qubit) => `<th class="${used ? '' : 'gray'}">q${qubit}</th>`)
             .join('');
@@ -437,6 +445,7 @@ export class App {
         panel.innerHTML = `
             <div class="panel-head">
                 <strong>Results</strong>
+                ${stale}
                 <span class="muted">${opLabel} · ${data.durationMs} ms · ${qubitLabel}</span>
                 <button type="button" class="icon-btn" data-action="close-results" aria-label="Close">✕</button>
             </div>
@@ -449,12 +458,25 @@ export class App {
         `;
     }
 
+    private renderSimulationDialog(): void {
+        const overlay = byId('sim-overlay');
+        const running = this.simulation.status === 'running';
+        overlay.hidden = !running;
+        if (!running) {
+            return;
+        }
+        const percent = Math.max(0, Math.min(100, this.simulation.progress * 100));
+        byId<HTMLElement>('sim-progress-bar').style.width = `${percent.toFixed(1)}%`;
+        byId('sim-progress-text').textContent = `Running… ${percent.toFixed(0)}%`;
+    }
+
     private bindEvents(): void {
         const onClick = (id: string, handler: () => void): void => {
             byId(id).addEventListener('click', handler);
         };
 
         onClick('btn-simulate', () => this.simulate());
+        onClick('btn-cancel-sim', () => this.cancelSimulation());
         onClick('btn-complement', () => {
             this.closeMenu();
             this.selectedIndex = undefined;
@@ -584,10 +606,9 @@ export class App {
         byId('results').addEventListener('click', (event) => {
             const button = (event.target as Element | null)?.closest<HTMLButtonElement>('[data-action]');
             const action = button?.dataset.action;
-            if (action === 'cancel-sim') {
-                this.cancelSimulation();
-            } else if (action === 'close-results') {
+            if (action === 'close-results') {
                 this.simulation = { status: 'idle', progress: 0 };
+                this.resultRevision = -1;
                 this.renderAll();
             }
         });
@@ -1035,6 +1056,7 @@ export class App {
         this.simulationHandle?.cancel();
         this.simulationHandle = undefined;
         this.simulation = { status: 'idle', progress: 0 };
+        this.resultRevision = -1;
         this.selectedIndex = undefined;
         this.activeGate = undefined;
         this.placementArgs = [];
@@ -1121,6 +1143,7 @@ export class App {
             gn: operation.gn,
             qi: [...operation.qi],
         }));
+        const revisionAtStart = this.programRevision;
         this.simulation = { status: 'running', progress: 0 };
         this.renderAll();
         this.simulationHandle = runSimulation(operations, qubitsQuantity, {
@@ -1129,10 +1152,11 @@ export class App {
                     return;
                 }
                 this.simulation = { status: 'running', progress };
-                this.renderResults();
+                this.renderSimulationDialog();
             },
             onResult: (result) => {
                 this.simulationHandle = undefined;
+                this.resultRevision = revisionAtStart;
                 this.simulation = {
                     status: 'done',
                     progress: 1,
@@ -1162,6 +1186,7 @@ export class App {
         this.simulationHandle?.cancel();
         this.simulationHandle = undefined;
         this.simulation = { status: 'idle', progress: 0 };
+        this.resultRevision = -1;
         this.selectedIndex = undefined;
         this.activeGate = undefined;
         this.placementArgs = [];
@@ -1249,6 +1274,10 @@ export class App {
     }
 
     private handleEscape(): void {
+        if (this.simulation.status === 'running') {
+            this.cancelSimulation();
+            return;
+        }
         if (!byId('modal').hidden) {
             this.closeModal();
             return;
@@ -1273,6 +1302,10 @@ export class App {
     private handleKeydown(event: KeyboardEvent): void {
         if (event.key === 'Escape') {
             this.handleEscape();
+            return;
+        }
+        // The editor is blocked while a simulation is in progress (only Cancel/Esc work).
+        if (this.simulation.status === 'running') {
             return;
         }
         if (!byId('modal').hidden) {

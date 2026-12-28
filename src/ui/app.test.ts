@@ -380,6 +380,94 @@ describe('App DOM smoke tests', () => {
         expect(document.querySelector('#world .gate title')?.textContent).toContain('on q0, q2');
     });
 
+    it('shows the Simulate button in the editor, blocks with a cancelable dialog, and hides it for fresh results', () => {
+        document.body.innerHTML = '<div id="app"></div>';
+        const root = document.getElementById('app')!;
+
+        class FakeWorker {
+            static instances: FakeWorker[] = [];
+            listeners: Record<string, Array<(event: unknown) => void>> = {};
+            posted: Array<{ id: number }> = [];
+            terminated = false;
+            constructor() {
+                FakeWorker.instances.push(this);
+            }
+            addEventListener(type: string, listener: (event: unknown) => void): void {
+                (this.listeners[type] ??= []).push(listener);
+            }
+            postMessage(message: unknown): void {
+                this.posted.push(message as { id: number });
+            }
+            terminate(): void {
+                this.terminated = true;
+            }
+            emit(type: string, data: unknown): void {
+                for (const listener of this.listeners[type] ?? []) {
+                    listener({ data });
+                }
+            }
+        }
+
+        const previousWorker = (globalThis as { Worker?: unknown }).Worker;
+        (globalThis as { Worker?: unknown }).Worker = FakeWorker;
+        try {
+            new App(root);
+            const simulateButton = document.getElementById('btn-simulate') as HTMLButtonElement;
+            const overlay = document.getElementById('sim-overlay')!;
+            expect(simulateButton.parentElement?.classList.contains('stage')).toBe(true);
+            expect(simulateButton.hidden).toBe(false);
+            expect(overlay.hidden).toBe(true);
+
+            // Load an example and start a simulation: the editor is blocked by the progress dialog.
+            dispatchFromHappyDom(
+                document.getElementById('btn-menu')!,
+                new window.MouseEvent('click', { bubbles: true }),
+            );
+            document.querySelector<HTMLButtonElement>('[data-example="bell"]')!.click();
+            simulateButton.click();
+            expect(overlay.hidden).toBe(false);
+            expect(simulateButton.hidden).toBe(true);
+            expect(FakeWorker.instances.length).toBe(1);
+            const worker = FakeWorker.instances[0];
+
+            // Cancel via the dialog button ends the block and shows the button again.
+            dispatchFromHappyDom(
+                document.getElementById('btn-cancel-sim')!,
+                new window.MouseEvent('click', { bubbles: true }),
+            );
+            expect(overlay.hidden).toBe(true);
+            expect(worker.terminated).toBe(true);
+            expect(document.getElementById('results')!.hidden).toBe(false);
+            expect(simulateButton.hidden).toBe(false);
+
+            // Run again and deliver a result: fresh results hide the button.
+            simulateButton.click();
+            const activeWorker = FakeWorker.instances[1];
+            activeWorker.emit('message', {
+                type: 'result',
+                id: activeWorker.posted[0].id,
+                results: [{ probability: 1, values: [false, false] }],
+                operationsQuantity: 2,
+                simulatedOperations: 2,
+                durationMs: 1,
+            });
+            expect(overlay.hidden).toBe(true);
+            expect(document.getElementById('results')!.hidden).toBe(false);
+            expect(document.getElementById('results')!.textContent).toContain('Results');
+            expect(simulateButton.hidden).toBe(true);
+
+            // Editing the program makes the results stale and brings the button back.
+            dispatchFromHappyDom(
+                document.getElementById('btn-undo')!,
+                new window.MouseEvent('click', { bubbles: true }),
+            );
+            expect(document.getElementById('results')!.textContent).toContain('Out of date');
+            expect(simulateButton.hidden).toBe(false);
+        } finally {
+            (globalThis as { Worker?: unknown }).Worker = previousWorker;
+        }
+    });
+
     it('loads an example from the menu', () => {
         document.body.innerHTML = '<div id="app"></div>';
         const root = document.getElementById('app')!;
