@@ -5,8 +5,8 @@ import { GEOMETRY, columnCenterX, qubitY } from './layout.ts';
 
 let window: Window;
 
-const dispatchFromHappyDom = (target: Element, event: unknown): void => {
-    target.dispatchEvent(event as Event);
+const dispatchFromHappyDom = (target: Element, event: unknown): boolean => {
+    return target.dispatchEvent(event as Event);
 };
 
 const clickPointer = (target: Element, clientX: number, clientY: number): void => {
@@ -136,6 +136,87 @@ describe('App DOM smoke tests', () => {
         expect(document.getElementById('inspector')!.hidden).toBe(false);
     });
 
+    it('assigns multi-qubit arguments in click order and right-click cancels like Esc', () => {
+        document.body.innerHTML = '<div id="app"></div>';
+        const root = document.getElementById('app')!;
+        new App(root);
+
+        const svg = document.getElementById('circuit')!;
+        const gateSelect = document.getElementById('gate-select') as HTMLSelectElement;
+        gateSelect.value = 'CX';
+        dispatchFromHappyDom(gateSelect, new window.Event('change', { bubbles: true }));
+
+        // First click only assigns the first argument (control = q1); no gate is added yet.
+        clickPointer(svg, columnCenterX(0), qubitY(1));
+        expect(document.querySelectorAll('#world .gate').length).toBe(0);
+        expect(document.getElementById('hint')!.textContent).toContain('selected: q1');
+
+        // Right-click on the editor cancels the armed placement like Esc (and suppresses the browser menu).
+        const contextMenu = new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 });
+        const notCanceled = dispatchFromHappyDom(svg, contextMenu);
+        expect(notCanceled).toBe(false);
+        expect(gateSelect.value).toBe('');
+        expect(document.getElementById('hint')!.textContent).not.toContain('Placing');
+
+        // Clicking after cancel does not place anything because no gate is armed.
+        clickPointer(svg, columnCenterX(0), qubitY(0));
+        expect(document.querySelectorAll('#world .gate').length).toBe(0);
+
+        // Arm CX again and click q1 then q0: argument order follows the click order, not row order.
+        gateSelect.value = 'CX';
+        dispatchFromHappyDom(gateSelect, new window.Event('change', { bubbles: true }));
+        clickPointer(svg, columnCenterX(0), qubitY(1));
+        expect(document.querySelectorAll('#world .gate').length).toBe(0);
+        clickPointer(svg, columnCenterX(0), qubitY(0));
+        expect(document.querySelectorAll('#world .gate').length).toBe(1);
+        expect(document.querySelector('#world .gate')?.getAttribute('data-gate')).toBe('CX');
+        const inspector = document.getElementById('inspector')!;
+        expect(inspector.hidden).toBe(false);
+        const arg0 = inspector.querySelector<HTMLSelectElement>('select[data-field="qi"][data-arg="0"]')!;
+        const arg1 = inspector.querySelector<HTMLSelectElement>('select[data-field="qi"][data-arg="1"]')!;
+        expect(arg0.value).toBe('1');
+        expect(arg1.value).toBe('0');
+
+        // Right-click clears the armed gate first, then clears the selection (same cascade as Escape).
+        dispatchFromHappyDom(svg, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }));
+        expect(gateSelect.value).toBe('');
+        expect(inspector.hidden).toBe(false);
+        dispatchFromHappyDom(svg, new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }));
+        expect(inspector.hidden).toBe(true);
+    });
+
+    it('shows a placement preview in its reflowed slot between existing gates instead of over one', () => {
+        document.body.innerHTML = '<div id="app"></div>';
+        const root = document.getElementById('app')!;
+        new App(root);
+
+        const svg = document.getElementById('circuit')!;
+        const gateSelect = document.getElementById('gate-select') as HTMLSelectElement;
+        gateSelect.value = 'H';
+        dispatchFromHappyDom(gateSelect, new window.Event('change', { bubbles: true }));
+        clickPointer(svg, columnCenterX(0), qubitY(0));
+        clickPointer(svg, columnCenterX(1), qubitY(0));
+        expect(document.querySelectorAll('#world .gate').length).toBe(2);
+
+        gateSelect.value = 'X';
+        dispatchFromHappyDom(gateSelect, new window.Event('change', { bubbles: true }));
+        // Point at column 0: the insertion index is between the two existing H gates.
+        dispatchFromHappyDom(svg, new window.MouseEvent('pointermove', {
+            bubbles: true,
+            clientX: columnCenterX(0),
+            clientY: qubitY(0),
+        }));
+
+        const ghost = document.querySelector('#world .gate.ghost.placement')!;
+        expect(ghost).not.toBeNull();
+        expect(ghost.getAttribute('data-gate')).toBe('X');
+        const centerX = (gate: Element): number =>
+            Number(gate.querySelector('rect')?.getAttribute('x')) + GEOMETRY.gateSize / 2;
+        expect(centerX(ghost)).toBe(columnCenterX(1));
+        const existingCenters = [...document.querySelectorAll('#world .gate:not(.ghost)')].map(centerX);
+        expect(existingCenters).toEqual([columnCenterX(0), columnCenterX(2)]);
+    });
+
     it('removes a dragged gate when dropped outside any valid place and can undo it', () => {
         document.body.innerHTML = '<div id="app"></div>';
         const root = document.getElementById('app')!;
@@ -156,7 +237,9 @@ describe('App DOM smoke tests', () => {
         const gateEl = document.querySelector('#world .gate[data-op-index="0"]')!;
         const pointer = (type: string, clientX: number, clientY: number): unknown =>
             new window.PointerEvent(type, { bubbles: true, cancelable: true, clientX, clientY, button: 0, pointerId: 7 });
-        const dispatchOnWindow = (event: unknown): void => dispatchFromHappyDom(window as unknown as Element, event);
+        const dispatchOnWindow = (event: unknown): void => {
+            dispatchFromHappyDom(window as unknown as Element, event);
+        };
         dispatchFromHappyDom(gateEl, pointer('pointerdown', columnCenterX(0), qubitY(0)));
         // Move above the top wire, which is outside any valid drop target.
         dispatchOnWindow(pointer('pointermove', columnCenterX(0), 0));

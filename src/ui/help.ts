@@ -13,7 +13,8 @@ export const helpHtml = (): string => {
 <h3>Quick start</h3>
 <ul>
   <li>Choose a gate from the <strong>Gate</strong> dropdown in the top bar, then hover a wire to preview the
-  snapped position and click to place it.</li>
+  snapped position and click to place it. Multi-qubit gates take one click per qubit argument, in click order
+  (for <code>CX</code>, first the control, then the target).</li>
   <li>Drag a placed gate to move it in time or to another qubit; drop it outside the circuit to remove it.
   Click it to edit its gate type/qubit arguments or delete it.</li>
   <li>Drag the background to pan, use the mouse wheel / pinch to zoom, and press <kbd>Fit</kbd> to reset the view.</li>
@@ -24,7 +25,8 @@ export const helpHtml = (): string => {
 <h3>Shortcuts</h3>
 <ul>
   <li><kbd>Ctrl/⌘+Enter</kbd> simulate · <kbd>Ctrl/⌘+Z</kbd> undo · <kbd>Ctrl/⌘+Shift+Z</kbd> redo</li>
-  <li><kbd>Delete</kbd> remove selected gate · <kbd>←</kbd>/<kbd>→</kbd> move selected gate · <kbd>Esc</kbd> clear selection</li>
+  <li><kbd>Delete</kbd> remove selected gate · <kbd>←</kbd>/<kbd>→</kbd> move selected gate ·
+  <kbd>Esc</kbd> or right-click on the circuit cancels placement / clears selection</li>
   <li><kbd>+</kbd>/<kbd>−</kbd> zoom · <kbd>0</kbd> fit</li>
 </ul>
 <h3>Gates</h3>

@@ -9,7 +9,7 @@ import { runSimulation, type SimulationHandle } from '../worker/client.ts';
 import { helpHtml } from './help.ts';
 import {
     GEOMETRY, computeLayout, insertionIndexForColumn, isValidDropPoint, pointToColumn, pointToQubit,
-    qiForGateAtRow, type CircuitLayout, type LayoutGate,
+    type CircuitLayout, type LayoutGate,
 } from './layout.ts';
 import { PanZoom } from './panzoom.ts';
 import { renderCircuit } from './render.ts';
@@ -34,6 +34,15 @@ interface SimulationState {
     error?: string;
 }
 
+interface GateDragPreview {
+    targetIndex: number;
+    operation: Operation;
+    ghost?: LayoutGate;
+    /** Candidate layout including the relocated gate at `targetIndex`. */
+    layout?: CircuitLayout;
+    remove?: boolean;
+}
+
 interface GateDragState {
     pointerId: number;
     fromIndex: number;
@@ -46,7 +55,15 @@ interface GateDragState {
     original: Operation;
     qubits: number;
     moved: boolean;
-    preview?: { targetIndex: number; operation: Operation; ghost?: LayoutGate; remove?: boolean };
+    preview?: GateDragPreview;
+}
+
+interface PlacementPreview {
+    ghost: LayoutGate;
+    qubits: number;
+    /** Candidate layout including the preview gate at `insertIndex`. */
+    layout: CircuitLayout;
+    insertIndex: number;
 }
 
 interface PlacementPlan {
@@ -54,6 +71,7 @@ interface PlacementPlan {
     qubits: number;
     insertIndex: number;
     operation: Operation;
+    layout: CircuitLayout;
     ghost: LayoutGate;
 }
 
@@ -82,9 +100,11 @@ export class App {
     private readonly panZoom: PanZoom;
     private selectedIndex: number | undefined;
     private activeGate: GateName | undefined;
+    /** Qubits chosen so far (in click order) for an armed multi-qubit gate. */
+    private placementArgs: number[] = [];
     private suppressGateClick = false;
     private gateDrag: GateDragState | undefined;
-    private placementPreview: { ghost: LayoutGate; qubits: number } | undefined;
+    private placementPreview: PlacementPreview | undefined;
     private gateDragListeners:
         | { move: (event: PointerEvent) => void; up: (event: PointerEvent) => void; cancel: (event: PointerEvent) => void }
         | undefined;
@@ -205,19 +225,33 @@ export class App {
 
     private renderAll(): void {
         const state = this.store.getState();
-        this.layout = computeLayout(state.operations, state.qubits);
+        const baseLayout = computeLayout(state.operations, state.qubits);
+        this.layout = baseLayout;
         const placement = this.activeGate ? this.placementPreview : undefined;
-        renderCircuit(this.world, this.layout, {
-            selectedIndex: this.selectedIndex,
-            drag: this.gateDrag?.preview
-                ? {
-                    fromIndex: this.gateDrag.fromIndex,
-                    ghost: this.gateDrag.preview.remove ? undefined : this.gateDrag.preview.ghost,
-                    remove: this.gateDrag.preview.remove === true,
-                }
-                : undefined,
-            placement: placement ? { ghost: placement.ghost, qubits: placement.qubits } : undefined,
-        });
+        const dragPreview = this.gateDrag?.preview;
+        if (placement) {
+            const selectedIndex = this.selectedIndex === undefined
+                ? undefined
+                : this.selectedIndex >= placement.insertIndex
+                    ? this.selectedIndex + 1
+                    : this.selectedIndex;
+            renderCircuit(this.world, placement.layout, {
+                selectedIndex,
+                ghost: { index: placement.insertIndex, placement: true },
+                baseQubits: state.qubits,
+            });
+        } else if (dragPreview && !dragPreview.remove && dragPreview.layout) {
+            renderCircuit(this.world, dragPreview.layout, {
+                ghost: { index: dragPreview.targetIndex, placement: false },
+            });
+        } else {
+            renderCircuit(this.world, baseLayout, {
+                selectedIndex: this.selectedIndex,
+                drag: dragPreview
+                    ? { fromIndex: this.gateDrag?.fromIndex ?? dragPreview.targetIndex, remove: dragPreview.remove }
+                    : undefined,
+            });
+        }
         this.renderToolbar(state);
         this.renderGatePicker();
         this.updateHint();
@@ -253,12 +287,20 @@ export class App {
             hint.classList.add('active', 'danger');
         } else if (this.activeGate) {
             const gate = gatesMap.get(this.activeGate);
-            hint.textContent = `Placing ${this.activeGate}${gate ? ` (${gate.desc})` : ''} — `
-                + 'click a wire to place it. Esc to cancel.';
+            const pending = this.placementArgs.length;
+            const total = gate?.colspan ?? 1;
+            const role = qubitRoleLabel(gate?.name, pending);
+            const chosen = this.placementArgs.map((qubit) => `q${qubit}`).join(', ');
+            const step = total > 1
+                ? ` — click the ${role} wire (${pending + 1}/${total}${chosen ? `; selected: ${chosen}` : ''}).`
+                : ' — click a wire to place it.';
+            hint.textContent = `Placing ${this.activeGate}${gate ? ` (${gate.desc})` : ''}${step} `
+                + 'Right-click or Esc to cancel.';
             hint.classList.add('active');
         } else {
-            hint.textContent = 'Choose a gate above, then click a wire to place it. '
-                + 'Drag gates to move them (drag off the circuit to delete) · drag background to pan · scroll to zoom.';
+            hint.textContent = 'Choose a gate above, then click a wire to place it (multi-qubit gates: click '
+                + 'each qubit in order). Drag gates to move them (drag off the circuit to delete) · drag '
+                + 'background to pan · scroll to zoom.';
             hint.classList.remove('active');
         }
     }
@@ -464,8 +506,14 @@ export class App {
         gateSelect.addEventListener('change', () => {
             const value = gateSelect.value;
             this.activeGate = value ? (value as GateName) : undefined;
+            this.placementArgs = [];
             this.placementPreview = undefined;
             this.renderAll();
+        });
+
+        this.svg.addEventListener('contextmenu', (event) => {
+            event.preventDefault();
+            this.handleEscape();
         });
 
         this.svg.addEventListener('click', (event) => {
@@ -484,6 +532,7 @@ export class App {
             }
             this.selectedIndex = index;
             this.activeGate = undefined;
+            this.placementArgs = [];
             this.placementPreview = undefined;
             this.renderAll();
         });
@@ -545,7 +594,35 @@ export class App {
             return;
         }
         const point = this.panZoom.screenToWorld(clientX, clientY);
-        this.placeGateAt(this.activeGate, point.x, point.y);
+        this.handlePlacementClick(this.activeGate, point.x, point.y);
+    }
+
+    /** Each click assigns the next qubit argument of an armed gate, in click order. */
+    private handlePlacementClick(gateName: GateName, worldX: number, worldY: number): void {
+        const gate = gatesMap.get(gateName);
+        if (!gate) {
+            return;
+        }
+        const state = this.store.getState();
+        const qubits = Math.max(state.qubits, gate.colspan);
+        if (qubits > MAX_QUBITS) {
+            this.showToast(`Maximum is ${MAX_QUBITS} qubits`);
+            return;
+        }
+        const row = pointToQubit(worldY, qubits);
+        if (this.placementArgs.includes(row)) {
+            this.showToast(`q${row} is already selected for ${gate.name}; choose another qubit`);
+            return;
+        }
+        const qi = [...this.placementArgs, row];
+        if (qi.length < gate.colspan) {
+            this.placementArgs = qi;
+            this.placementPreview = undefined;
+            this.renderAll();
+            return;
+        }
+        this.placementArgs = [];
+        this.placeGateAt(gate.name, worldX, worldY, qi);
     }
 
     private clearPlacementPreview(): void {
@@ -560,23 +637,45 @@ export class App {
         if (!this.activeGate || this.gateDrag) {
             return;
         }
+        const gate = gatesMap.get(this.activeGate);
+        if (!gate) {
+            return;
+        }
         const target = event.target as Element | null;
         if (target?.closest('[data-op-index]')) {
             this.clearPlacementPreview();
             return;
         }
+        const state = this.store.getState();
+        const qubits = Math.max(state.qubits, gate.colspan);
+        if (qubits > MAX_QUBITS) {
+            this.clearPlacementPreview();
+            return;
+        }
         const point = this.panZoom.screenToWorld(event.clientX, event.clientY);
-        const plan = this.planPlacement(this.activeGate, point.x, point.y);
+        const row = pointToQubit(point.y, qubits);
+        if (this.placementArgs.includes(row)) {
+            this.clearPlacementPreview();
+            return;
+        }
+        const plan = this.planPlacement(this.activeGate, point.x, point.y, [...this.placementArgs, row]);
         if (!plan || !plan.ok) {
             this.clearPlacementPreview();
             return;
         }
         const previous = this.placementPreview;
-        const next = { ghost: plan.ghost, qubits: plan.qubits };
+        const next: PlacementPreview = {
+            ghost: plan.ghost,
+            qubits: plan.qubits,
+            layout: plan.layout,
+            insertIndex: plan.insertIndex,
+        };
         const changed = !previous
             || previous.qubits !== next.qubits
+            || previous.insertIndex !== next.insertIndex
             || previous.ghost.column !== next.ghost.column
             || previous.ghost.operation.gn !== next.ghost.operation.gn
+            || previous.ghost.operation.qi.length !== next.ghost.operation.qi.length
             || previous.ghost.operation.qi.some((value, index) => value !== next.ghost.operation.qi[index]);
         if (!changed) {
             return;
@@ -585,8 +684,13 @@ export class App {
         this.renderAll();
     }
 
-    /** Resolve where a click at a world point would place `gateName`, including its preview layout. */
-    private planPlacement(gateName: GateName, worldX: number, worldY: number): PlacementAttempt {
+    /** Resolve a placement preview/commit for `gateName` with the given (possibly partial) qubit order. */
+    private planPlacement(
+        gateName: GateName,
+        worldX: number,
+        worldY: number,
+        qi: number[],
+    ): PlacementAttempt {
         const gate = gatesMap.get(gateName);
         if (!gate) {
             return undefined;
@@ -596,17 +700,24 @@ export class App {
         if (qubits > MAX_QUBITS) {
             return { ok: false, error: `Maximum is ${MAX_QUBITS} qubits` };
         }
-        const row = pointToQubit(worldY, qubits);
-        const qi = qiForGateAtRow(gate.colspan, row, qubits);
-        if (qi.length !== gate.colspan) {
+        if (qi.length < 1 || qi.length > gate.colspan) {
             return { ok: false, error: `${gate.name} requires ${gate.colspan} qubits` };
+        }
+        if (new Set(qi).size !== qi.length) {
+            return { ok: false, error: 'The same qubit is used multiple times for this gate' };
+        }
+        for (const qubit of qi) {
+            if (!Number.isInteger(qubit) || qubit < 0 || qubit >= qubits) {
+                return { ok: false, error: `Qubit q${qubit} is out of range` };
+            }
         }
         const layout = computeLayout(state.operations, state.qubits);
         const column = pointToColumn(worldX);
         const insertIndex = insertionIndexForColumn(layout, column);
-        const operation: Operation = { gn: gate.name, qi };
+        const operation: Operation = { gn: gate.name, qi: [...qi] };
         const candidate = [...state.operations.slice(0, insertIndex), operation, ...state.operations.slice(insertIndex)];
-        const candidateGate = computeLayout(candidate, qubits).gates[insertIndex];
+        const candidateLayout = computeLayout(candidate, qubits);
+        const candidateGate = candidateLayout.gates[insertIndex];
         const ghost: LayoutGate = candidateGate ?? {
             opIndex: insertIndex,
             column,
@@ -614,11 +725,11 @@ export class App {
             gate,
             error: undefined,
         };
-        return { ok: true, qubits, insertIndex, operation, ghost };
+        return { ok: true, qubits, insertIndex, operation, layout: candidateLayout, ghost };
     }
 
-    private placeGateAt(gateName: GateName, worldX: number, worldY: number): void {
-        const plan = this.planPlacement(gateName, worldX, worldY);
+    private placeGateAt(gateName: GateName, worldX: number, worldY: number, qi: number[]): void {
+        const plan = this.planPlacement(gateName, worldX, worldY, qi);
         if (!plan) {
             return;
         }
@@ -642,11 +753,12 @@ export class App {
         fromIndex: number,
         targetOperation: Operation,
         targetColumn: number,
-    ): { targetIndex: number; ghost: LayoutGate } {
+    ): { targetIndex: number; ghost: LayoutGate; layout: CircuitLayout } {
         const remaining = operations.filter((_, index) => index !== fromIndex);
         let bestIndex = Math.min(fromIndex, remaining.length);
         let bestDiff = Number.POSITIVE_INFINITY;
         let bestGhost: LayoutGate | undefined;
+        let bestLayout: CircuitLayout | undefined;
         for (let candidateIndex = 0; candidateIndex <= remaining.length; ++candidateIndex) {
             const candidate = [...remaining];
             candidate.splice(candidateIndex, 0, targetOperation);
@@ -660,25 +772,23 @@ export class App {
             if (diff < bestDiff || (diff === bestDiff && closerToOriginal)) {
                 bestDiff = diff;
                 bestIndex = candidateIndex;
-                bestGhost = {
-                    opIndex: fromIndex,
-                    column: candidateGate.column,
-                    operation: targetOperation,
-                    gate: candidateGate.gate,
-                    error: candidateGate.error,
-                };
+                bestGhost = candidateGate;
+                bestLayout = layout;
             }
         }
-        if (!bestGhost) {
-            bestGhost = {
-                opIndex: fromIndex,
+        if (!bestGhost || !bestLayout) {
+            const candidate = [...remaining];
+            candidate.splice(bestIndex, 0, targetOperation);
+            bestLayout = computeLayout(candidate, qubits);
+            bestGhost = bestLayout.gates[bestIndex] ?? {
+                opIndex: bestIndex,
                 column: targetColumn,
                 operation: targetOperation,
                 gate: gatesMap.get(targetOperation.gn),
                 error: undefined,
             };
         }
-        return { targetIndex: bestIndex, ghost: bestGhost };
+        return { targetIndex: bestIndex, ghost: bestGhost, layout: bestLayout };
     }
 
     private handleGatePointerDown(event: PointerEvent): void {
@@ -706,6 +816,7 @@ export class App {
         }
         const world = this.panZoom.screenToWorld(event.clientX, event.clientY);
         this.activeGate = undefined;
+        this.placementArgs = [];
         this.placementPreview = undefined;
         this.gateDrag = {
             pointerId: event.pointerId,
@@ -755,6 +866,7 @@ export class App {
         let targetIndex: number;
         let operation: Operation;
         let ghost: LayoutGate | undefined;
+        let previewLayout: CircuitLayout | undefined;
         let remove = false;
         if (!validDrop) {
             targetIndex = drag.fromIndex;
@@ -779,6 +891,7 @@ export class App {
             const target = this.findMoveTarget(state.operations, qubits, drag.fromIndex, operation, targetColumn);
             targetIndex = target.targetIndex;
             ghost = target.ghost;
+            previewLayout = target.layout;
         }
         const changed = !previous
             || previous.targetIndex !== targetIndex
@@ -787,7 +900,7 @@ export class App {
             || previous.operation.gn !== operation.gn
             || previous.operation.qi.length !== operation.qi.length
             || previous.operation.qi.some((value, qiIndex) => value !== operation.qi[qiIndex]);
-        drag.preview = { targetIndex, operation, ghost, remove };
+        drag.preview = { targetIndex, operation, ghost, layout: previewLayout, remove };
         if (changed) {
             this.renderAll();
         }
@@ -937,6 +1050,8 @@ export class App {
         this.simulation = { status: 'idle', progress: 0 };
         this.selectedIndex = undefined;
         this.activeGate = undefined;
+        this.placementArgs = [];
+        this.placementPreview = undefined;
         const loaded = this.attempt(() => this.store.loadProgram({
             version: 2,
             qubits: example.qubits,
@@ -1078,6 +1193,8 @@ export class App {
                 this.simulation = { status: 'idle', progress: 0 };
                 this.selectedIndex = undefined;
                 this.activeGate = undefined;
+                this.placementArgs = [];
+                this.placementPreview = undefined;
                 this.store.loadProgram(program);
                 this.closeModal();
                 this.renderAll();
@@ -1133,25 +1250,31 @@ export class App {
         }
     }
 
+    private handleEscape(): void {
+        if (!byId('modal').hidden) {
+            this.closeModal();
+            return;
+        }
+        if (!byId('menu-dropdown').hidden) {
+            this.closeMenu();
+            return;
+        }
+        if (this.activeGate || this.placementArgs.length > 0) {
+            this.activeGate = undefined;
+            this.placementArgs = [];
+            this.placementPreview = undefined;
+            this.renderAll();
+            return;
+        }
+        if (this.selectedIndex !== undefined) {
+            this.selectedIndex = undefined;
+            this.renderAll();
+        }
+    }
+
     private handleKeydown(event: KeyboardEvent): void {
         if (event.key === 'Escape') {
-            if (!byId('modal').hidden) {
-                this.closeModal();
-                return;
-            }
-            if (!byId('menu-dropdown').hidden) {
-                this.closeMenu();
-                return;
-            }
-            if (this.activeGate) {
-                this.activeGate = undefined;
-                this.renderAll();
-                return;
-            }
-            if (this.selectedIndex !== undefined) {
-                this.selectedIndex = undefined;
-                this.renderAll();
-            }
+            this.handleEscape();
             return;
         }
         if (!byId('modal').hidden) {

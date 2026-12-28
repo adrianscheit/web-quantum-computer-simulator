@@ -6,20 +6,22 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 
 export interface DragPreview {
     fromIndex: number;
-    ghost?: LayoutGate;
     /** Dragged pointer is outside any valid drop target; releasing removes the gate. */
     remove?: boolean;
 }
 
-export interface PlacementPreview {
-    ghost: LayoutGate;
-    qubits: number;
+/** A gate in the rendered (preview) layout that should be drawn as a non-interactive ghost. */
+export interface GhostPreview {
+    index: number;
+    placement?: boolean;
 }
 
 export interface RenderOptions {
     selectedIndex?: number;
     drag?: DragPreview;
-    placement?: PlacementPreview;
+    ghost?: GhostPreview;
+    /** Real qubit count; rows at or beyond it are drawn as dashed preview wires. */
+    baseQubits?: number;
 }
 
 export interface GateRenderState {
@@ -63,10 +65,12 @@ const appendMultiGateShapes = (
     const firstY = yAt(0);
     const lastY = yAt(Math.max(rows.length - 1, 0));
 
-    group.append(svgEl('line', {
-        x1: cx, y1: firstY, x2: cx, y2: lastY,
-        stroke, 'stroke-width': strokeWidth,
-    }));
+    if (rows.length > 1) {
+        group.append(svgEl('line', {
+            x1: cx, y1: firstY, x2: cx, y2: lastY,
+            stroke, 'stroke-width': strokeWidth,
+        }));
+    }
 
     const addControl = (y: number): void => {
         group.append(svgEl('circle', { cx, cy: y, r: 6, fill: '#0f172a', stroke }));
@@ -114,35 +118,53 @@ const appendMultiGateShapes = (
     switch (gate.name) {
         case 'CX':
             addControl(yAt(0));
-            addPlusTarget(yAt(1));
+            if (rows.length > 1) {
+                addPlusTarget(yAt(1));
+            }
             break;
         case 'CY':
             addControl(yAt(0));
-            addMiniBox(yAt(1), 'Y');
+            if (rows.length > 1) {
+                addMiniBox(yAt(1), 'Y');
+            }
             break;
         case 'CZ':
             addControl(yAt(0));
-            addMiniBox(yAt(1), 'Z');
+            if (rows.length > 1) {
+                addMiniBox(yAt(1), 'Z');
+            }
             break;
         case 'SWAP':
             addCross(yAt(0));
-            addCross(yAt(1));
+            if (rows.length > 1) {
+                addCross(yAt(1));
+            }
             break;
         case '√SWAP':
             addCross(yAt(0));
-            addCross(yAt(1));
             addHalf(yAt(0));
-            addHalf(yAt(1));
+            if (rows.length > 1) {
+                addCross(yAt(1));
+                addHalf(yAt(1));
+            }
             break;
         case 'CCX':
             addControl(yAt(0));
-            addControl(yAt(1));
-            addPlusTarget(yAt(2));
+            if (rows.length > 1) {
+                addControl(yAt(1));
+            }
+            if (rows.length > 2) {
+                addPlusTarget(yAt(2));
+            }
             break;
         case 'CSWAP':
             addControl(yAt(0));
-            addCross(yAt(1));
-            addCross(yAt(2));
+            if (rows.length > 1) {
+                addCross(yAt(1));
+            }
+            if (rows.length > 2) {
+                addCross(yAt(2));
+            }
             break;
         default: {
             const top = Math.min(firstY, lastY) - GEOMETRY.gateSize / 2;
@@ -260,11 +282,11 @@ export const renderCircuit = (
 ): void => {
     world.replaceChildren();
     const endX = wireEndX(layout);
-    const previewQubits = Math.max(layout.qubits, options.placement?.qubits ?? 0);
+    const realQubits = Math.min(layout.qubits, options.baseQubits ?? layout.qubits);
 
-    for (let qubit = 0; qubit < previewQubits; ++qubit) {
+    for (let qubit = 0; qubit < layout.qubits; ++qubit) {
         const y = qubitY(qubit);
-        const previewWire = qubit >= layout.qubits;
+        const previewWire = qubit >= realQubits;
         world.append(svgEl('line', {
             x1: wireStartX(), y1: y, x2: endX, y2: y,
             stroke: '#94a3b8', 'stroke-width': 2,
@@ -278,16 +300,17 @@ export const renderCircuit = (
     }
 
     for (const gate of layout.gates) {
+        if (options.ghost && gate.opIndex === options.ghost.index) {
+            renderGate(world, gate, layout.qubits, {
+                ghost: true,
+                placement: options.ghost.placement === true,
+            });
+            continue;
+        }
         renderGate(world, gate, layout.qubits, {
             selected: gate.opIndex === options.selectedIndex,
             dragging: gate.opIndex === options.drag?.fromIndex,
             removing: gate.opIndex === options.drag?.fromIndex && options.drag?.remove === true,
         });
-    }
-    if (options.drag?.ghost) {
-        renderGate(world, options.drag.ghost, layout.qubits, { ghost: true });
-    }
-    if (options.placement) {
-        renderGate(world, options.placement.ghost, previewQubits, { ghost: true, placement: true });
     }
 };

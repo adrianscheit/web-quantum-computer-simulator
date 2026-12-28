@@ -31,9 +31,9 @@ export interface CircuitLayout {
 }
 
 /**
- * Schedule gates into columns (time slots). Operations on disjoint qubits may share a column;
- * dependent operations on the same qubit are pushed to the next column. Semantically safe because
- * gates on disjoint qubits commute.
+ * Schedule gates into columns (time slots). Disjoint gates may share a column (safe: they commute),
+ * but a multi-qubit gate reserves every row between its first and last qubit so its connector never
+ * overlaps another gate in the same column. Dependent operations are pushed to the next column.
  */
 export const computeLayout = (operations: readonly Operation[], qubits: number): CircuitLayout => {
     const lastColumn = new Array<number>(qubits).fill(-1);
@@ -42,15 +42,16 @@ export const computeLayout = (operations: readonly Operation[], qubits: number):
 
     operations.forEach((operation, opIndex) => {
         const validated = validateOperation(operation, MAX_QUBITS);
+        const rows = operation.qi.filter((qi) => Number.isInteger(qi) && qi >= 0 && qi < qubits);
         let column = 0;
-        for (const qi of operation.qi) {
-            if (Number.isInteger(qi) && qi >= 0 && qi < qubits) {
-                column = Math.max(column, lastColumn[qi] + 1);
+        if (rows.length > 0) {
+            const spanStart = Math.min(...rows);
+            const spanEnd = Math.max(...rows);
+            for (let row = spanStart; row <= spanEnd; ++row) {
+                column = Math.max(column, lastColumn[row] + 1);
             }
-        }
-        for (const qi of operation.qi) {
-            if (Number.isInteger(qi) && qi >= 0 && qi < qubits) {
-                lastColumn[qi] = Math.max(lastColumn[qi], column);
+            for (let row = spanStart; row <= spanEnd; ++row) {
+                lastColumn[row] = Math.max(lastColumn[row], column);
             }
         }
         maxColumn = Math.max(maxColumn, column);
@@ -111,16 +112,4 @@ export const pointToColumn = (worldX: number): number =>
 export const insertionIndexForColumn = (layout: CircuitLayout, column: number): number => {
     const found = layout.gates.find((gate) => gate.column > column);
     return found ? found.opIndex : layout.gates.length;
-};
-
-/**
- * Contiguous qubit assignment for a k-qubit gate dropped/clicked at `row`.
- * Returns an empty array when there are not enough qubits.
- */
-export const qiForGateAtRow = (colspan: number, row: number, qubits: number): number[] => {
-    if (colspan < 1 || colspan > qubits) {
-        return [];
-    }
-    const start = Math.min(Math.max(row, 0), qubits - colspan);
-    return Array.from({ length: colspan }, (_, offset) => start + offset);
 };

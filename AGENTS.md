@@ -83,9 +83,12 @@ scripts/build.ts   Bun.build app HTML + separate simulation.worker.js into dist/
 - **Store:** operations are immutable snapshots with snapshot undo/redo (max 100). Mutations throw on invalid
   index/qubit limits; `app.ts` wraps them in `attempt()` and toasts errors. Adding/updating an operation
   auto-grows `qubits` (never shrinks). Removing the last qubit is refused while in use.
-- **Layout:** gates are scheduled into columns; disjoint-qubit gates may share a column (safe: they commute).
-  Click/drop placement uses `pointToColumn`/`pointToQubit`/`qiForGateAtRow` and inserts before the first gate
-  scheduled in a later column.
+- **Layout:** gates are scheduled into columns; disjoint-qubit gates may share a column (safe: they commute),
+  but a multi-qubit gate reserves every row between its first and last qubit so connectors never overlap
+  another gate in the same column. Click/drop placement uses `pointToColumn`/`pointToQubit` and inserts before
+  the first gate scheduled in a later column. Multi-qubit gate placement takes one click per argument in click
+  order (no auto-contiguous assignment); while armed, previews render the reflowed candidate layout with the
+  ghost in its slot so it displays between existing gates instead of on top of one.
 - **Security decision:** the legacy URL auto-simulation and callback API are **removed**. Never reintroduce
   auto-running a hash program or making outbound requests. Share links `#p=` only load into the editor and the
   hash is cleared with `history.replaceState`. Persistence is opt-in via the menu checkbox; unchecking clears
@@ -93,17 +96,19 @@ scripts/build.ts   Bun.build app HTML + separate simulation.worker.js into dist/
 - **Rendering/UI:** SVG world group is transformed by `PanZoom`; `renderCircuit` replaces only world children
   and preserves the transform. Gate groups carry `data-op-index` for click selection. The top bar has a
   `<select id="gate-select">` (no side palette); choosing a gate sets `activeGate`, and while armed a hover
-  pointermove renders a snapped placement ghost (`.gate.ghost.placement`) at the click target. Hovering an
-  existing gate hides it; background pointerup without drag triggers placement when active. Existing gates are
-  dragged via pointer events on the gate (`handleGatePointerDown` + window pointermove/up listeners) and
+  pointermove renders a snapped placement ghost (`.gate.ghost.placement`) in the reflowed candidate layout at
+  the click target (partial argument selections render as partial gate symbols). Hovering an existing gate
+  hides it; background pointerup without drag triggers placing the next argument when active. Existing gates
+  are dragged via pointer events on the gate (`handleGatePointerDown` + window pointermove/up listeners) and
   relocated in one undo step with `ProgramStore.relocateOperation`; a ghost gate previews the snapped target
-  while the original is dimmed. Dropping outside any valid place (`isValidDropPoint`: off the qubit rows, left
-  of the wires, right of the circuit, or outside the SVG) marks the original `.removing` and removes the gate
-  in one undo step. `findMoveTarget` searches candidate insertion positions and picks the layout column closest
-  to the dragged time slot. All user/JSON-derived strings inserted into HTML must be escaped with `escapeHtml`;
-  SVG text uses `textContent`. The top bar wraps (`flex-wrap`) instead of scrolling horizontally, keeping the
-  Menu button and its dropdown always visible; panels live inside `.stage` so they never overlap a wrapped top
-  bar.
+  in the reflowed candidate layout. Dropping outside any valid place (`isValidDropPoint`: off the qubit rows,
+  left of the wires, right of the circuit, or outside the SVG) marks the original `.removing` and removes the
+  gate in one undo step. `findMoveTarget` searches candidate insertion positions and picks the layout column
+  closest to the dragged time slot. Right-click (`contextmenu`) on the SVG cancels like `Esc` (closes
+  menu/modal, disarms placement, clears selection) and suppresses the browser context menu. All user/JSON-derived
+  strings inserted into HTML must be escaped with `escapeHtml`; SVG text uses `textContent`. The top bar wraps
+  (`flex-wrap`) instead of scrolling horizontally, keeping the Menu button and its dropdown always visible;
+  panels live inside `.stage` so they never overlap a wrapped top bar.
 
 ## Adding or changing a gate
 

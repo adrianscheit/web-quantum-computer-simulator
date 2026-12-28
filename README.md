@@ -13,9 +13,10 @@ typecheck, tests, build, deploy `dist/`).
 - **Full-screen circuit diagram**: horizontal qubit wires, time left → right, real gate symbols (controls,
   targets, swap crosses, spanning multi-qubit connectors).
 - **Editing**: choose a gate from the **Gate** dropdown in the top bar, then hover a wire to preview the
-  snapped position and click to place it. Drag a placed gate to move it in time or to other qubits (with a
-  live preview; dropping it outside the circuit removes it); click it to change its type/qubits, move it
-  earlier/later, or delete it.
+  snapped position and click to place it. Multi-qubit gates require one click per qubit argument in click
+  order (e.g. `CX`: control first, target second). Drag a placed gate to move it in time or to other qubits
+  (with a live preview; dropping it outside the circuit removes it); click it to change its type/qubits, move it
+  earlier/later, or delete it. Right-click on the circuit cancels placement/selection like `Esc`.
 - **Pan & zoom**: drag the background to pan, wheel/pinch to zoom, `Fit` (or `0`) to reset, `+`/`-` to zoom.
 - **Undo/redo**, complement (append the reversed program), clear, add/remove qubits, example circuits.
 - **Gate set**: `X`, `Y`, `Z`, `H`, `SP` (phase S), `T`, `√X`, `CX`, `CY`, `CZ`, `SWAP`, `√SWAP`, `CCX`

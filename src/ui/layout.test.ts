@@ -8,7 +8,6 @@ import {
     isValidDropPoint,
     pointToColumn,
     pointToQubit,
-    qiForGateAtRow,
     qubitY,
 } from './layout.ts';
 
@@ -64,12 +63,25 @@ describe('circuit layout', () => {
         expect(insertionIndexForColumn(layout, 5)).toBe(2);
     });
 
-    it('assigns contiguous qubit arguments for placed gates', () => {
-        expect(qiForGateAtRow(1, 1, 3)).toEqual([1]);
-        expect(qiForGateAtRow(2, 1, 3)).toEqual([1, 2]);
-        expect(qiForGateAtRow(2, 2, 3)).toEqual([1, 2]);
-        expect(qiForGateAtRow(3, 2, 3)).toEqual([0, 1, 2]);
-        expect(qiForGateAtRow(2, 0, 1)).toEqual([]);
+    it('reserves intermediate rows for spanning gates so connectors never overlap a shared column', () => {
+        const gateThenMiddle: Operation[] = [
+            { gn: 'CX', qi: [0, 2] },
+            { gn: 'H', qi: [1] },
+        ];
+        expect(computeLayout(gateThenMiddle, 3).gates.map((gate) => gate.column)).toEqual([0, 1]);
+
+        const middleThenGate: Operation[] = [
+            { gn: 'H', qi: [1] },
+            { gn: 'CX', qi: [0, 2] },
+        ];
+        expect(computeLayout(middleThenGate, 3).gates.map((gate) => gate.column)).toEqual([0, 1]);
+
+        // Spans that do not overlap any row can still share a column.
+        const disjoint: Operation[] = [
+            { gn: 'CX', qi: [0, 1] },
+            { gn: 'CX', qi: [2, 3] },
+        ];
+        expect(computeLayout(disjoint, 4).gates.map((gate) => gate.column)).toEqual([0, 0]);
     });
 
     it('recognizes only points inside the circuit grid as valid drop targets', () => {
