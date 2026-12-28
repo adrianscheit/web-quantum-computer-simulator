@@ -25,6 +25,9 @@ typecheck, tests, build, deploy `dist/`).
   (Toffoli), `CSWAP`.
 - **Simulation**: typed-array (`Float64Array`) engine in a module Web Worker with throttled progress and
   cancellation. Up to **20 qubits** (state space `2^n`).
+- **Wire state labels**: every qubit wire starts at `0 →` and, after a simulation, ends with that qubit's
+  outcome and probability (`→ 0 (100%)`, `→ 1 (100%)`, or `→ 0/1 (50% / 50%)`). Editing the circuit drops
+  the displayed results.
 - **Results**: probability table with qubit values; low-probability outcomes are hidden (< 2%) and qubits
   fixed across all outcomes get a synthetic 100% row.
 - **Save / Open program files** in the versioned v2 JSON format; legacy `Operation[]` JSON is still accepted.

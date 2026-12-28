@@ -9,7 +9,8 @@ export const GEOMETRY = {
     rowHeight: 64,
     columnWidth: 86,
     gateSize: 46,
-    rightPadding: 120,
+    /** Space right of the last column reserved for the wire-end result labels. */
+    rightPadding: 220,
     bottomPadding: 88,
     minWidth: 720,
 } as const;
@@ -84,7 +85,7 @@ export const columnCenterX = (column: number): number =>
 export const wireStartX = (): number => GEOMETRY.left - 18;
 
 export const wireEndX = (layout: CircuitLayout): number =>
-    Math.max(GEOMETRY.left + layout.columns * GEOMETRY.columnWidth + 20, layout.width - 24);
+    Math.max(GEOMETRY.left + layout.columns * GEOMETRY.columnWidth + 20, layout.width - GEOMETRY.rightPadding + 20);
 
 /**
  * Whether a world-space point is a valid drop target for a gate: on an existing qubit row and

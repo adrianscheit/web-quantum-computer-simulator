@@ -20,7 +20,7 @@ export const helpHtml = (): string => {
   <li>Use <strong>Save</strong> to download the program as a JSON file and <strong>Open</strong> to load one from disk.</li>
   <li>Drag the background to pan, use the mouse wheel / pinch to zoom, and press <kbd>Fit</kbd> to reset the view.</li>
   <li>Press <kbd>Simulate</kbd> (bottom-right of the editor) to run the circuit locally in a Web Worker; a cancelable progress dialog blocks the editor while it runs, and results appear in the results panel.</li>
-  <li>All qubits start in |0&gt;. Results below ${minPercent} probability are hidden; qubits fixed across all outcomes are shown in a 100% row.</li>
+  <li>All qubits start in |0&gt; (shown as <code>0 →</code> at the left of each wire). After simulating, each wire ends with its outcome and probability; editing the circuit clears those results. Results below ${minPercent} probability are hidden; qubits fixed across all outcomes are shown in a 100% row.</li>
   <li>The simulator supports up to ${MAX_QUBITS} qubits; the state space grows as 2<sup>n</sup>.</li>
 </ul>
 <h3>Shortcuts</h3>

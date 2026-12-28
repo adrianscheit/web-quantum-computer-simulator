@@ -372,15 +372,6 @@ select {
     bottom: 62px;
 }
 
-.stale-badge {
-    padding: 1px 6px;
-    border: 1px solid color-mix(in srgb, var(--danger) 40%, var(--border));
-    border-radius: 999px;
-    color: var(--danger);
-    font-size: 11px;
-    white-space: nowrap;
-}
-
 /* Simulate button lives in the bottom-right corner of the circuit editor */
 .simulate-btn {
     position: absolute;

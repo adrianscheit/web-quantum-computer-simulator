@@ -54,6 +54,9 @@ describe('App DOM smoke tests', () => {
         expect(document.querySelectorAll('#gate-select option').length).toBe(15);
         expect(document.querySelectorAll('#world .gate').length).toBe(0);
         expect(document.querySelectorAll('#world line.wire').length).toBe(2);
+        const inputLabels = [...document.querySelectorAll('#world .io-label.input-label')];
+        expect(inputLabels.map((label) => label.textContent)).toEqual(['0 →', '0 →']);
+        expect(document.querySelectorAll('#world .io-label.output-label').length).toBe(0);
         expect(document.getElementById('qubit-label')?.textContent).toBe('Qubits: 2');
         expect(document.getElementById('inspector')?.hidden).toBe(true);
         expect(document.getElementById('results')?.hidden).toBe(true);
@@ -464,13 +467,17 @@ describe('App DOM smoke tests', () => {
             expect(document.getElementById('results')!.hidden).toBe(false);
             expect(document.getElementById('results')!.textContent).toContain('Results');
             expect(simulateButton.hidden).toBe(true);
+            // Wire ends show the per-qubit result with probabilities.
+            const outputLabels = [...document.querySelectorAll('#world .io-label.output-label')];
+            expect(outputLabels.map((label) => label.textContent)).toEqual(['→ 0 (100%)', '→ 0 (100%)']);
 
-            // Editing the program makes the results stale and brings the button back.
+            // Editing the program drops the results and brings the button back.
             dispatchFromHappyDom(
                 document.getElementById('btn-undo')!,
                 new window.MouseEvent('click', { bubbles: true }),
             );
-            expect(document.getElementById('results')!.textContent).toContain('Out of date');
+            expect(document.getElementById('results')!.hidden).toBe(true);
+            expect(document.querySelectorAll('#world .io-label.output-label').length).toBe(0);
             expect(simulateButton.hidden).toBe(false);
         } finally {
             (globalThis as { Worker?: unknown }).Worker = previousWorker;

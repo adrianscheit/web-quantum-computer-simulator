@@ -13,7 +13,7 @@ import {
     previewBoundaryColumn, pointToColumn, pointToQubit, qubitY, type CircuitLayout, type LayoutGate,
 } from './layout.ts';
 import { PanZoom } from './panzoom.ts';
-import { renderCircuit, type GhostPreview } from './render.ts';
+import { renderCircuit, summarizeQubitResults, type GhostPreview } from './render.ts';
 import { ProgramStore, type ProgramState } from './store.ts';
 import { APP_TEMPLATE, escapeHtml, qubitRoleLabel } from './template.ts';
 
@@ -118,7 +118,7 @@ export class App {
         | undefined;
     private simulation: SimulationState = { status: 'idle', progress: 0 };
     private simulationHandle: SimulationHandle | undefined;
-    /** Incremented on every program mutation so results can be marked stale. */
+    /** Incremented on every program mutation so stale results can be dropped. */
     private programRevision = 0;
     /** Program revision the displayed results were computed from. */
     private resultRevision = -1;
@@ -221,6 +221,11 @@ export class App {
 
     private handleStoreChange(): void {
         this.programRevision += 1;
+        // Any program change invalidates displayed results; drop them rather than showing stale data.
+        if (this.simulation.status !== 'idle' && this.simulation.status !== 'running') {
+            this.simulation = { status: 'idle', progress: 0 };
+            this.resultRevision = -1;
+        }
         const state = this.store.getState();
         this.placementPreview = undefined;
         if (this.selectedIndex !== undefined && this.selectedIndex >= state.operations.length) {
@@ -250,6 +255,7 @@ export class App {
         const displayLayout = previewQubits === state.qubits
             ? baseLayout
             : computeLayout(state.operations, previewQubits);
+        const freshResult = this.isResultsFresh() ? this.simulation.result : undefined;
         renderCircuit(this.world, displayLayout, {
             selectedIndex: this.selectedIndex,
             drag: dragPreview
@@ -257,6 +263,9 @@ export class App {
                 : undefined,
             ghost,
             baseQubits: state.qubits,
+            qubitResults: freshResult
+                ? summarizeQubitResults(freshResult.results, state.qubits)
+                : undefined,
         });
         this.renderToolbar(state);
         this.renderGatePicker();
@@ -422,9 +431,6 @@ export class App {
             panel.hidden = true;
             return;
         }
-        const stale = this.isResultsFresh()
-            ? ''
-            : '<span class="stale-badge" title="The circuit changed since these results were computed">Out of date</span>';
         const headerCells = data.usedQubits
             .map((used, qubit) => `<th class="${used ? '' : 'gray'}">q${qubit}</th>`)
             .join('');
@@ -441,7 +447,6 @@ export class App {
         panel.innerHTML = `
             <div class="panel-head">
                 <strong>Results</strong>
-                ${stale}
                 <span class="muted">${opLabel} · ${data.durationMs} ms · ${qubitLabel}</span>
                 <button type="button" class="icon-btn" data-action="close-results" aria-label="Close">✕</button>
             </div>
@@ -1163,6 +1168,13 @@ export class App {
             },
             onResult: (result) => {
                 this.simulationHandle = undefined;
+                if (this.programRevision !== revisionAtStart) {
+                    // The program changed while simulating; drop the now-stale result.
+                    this.resultRevision = -1;
+                    this.simulation = { status: 'idle', progress: 0 };
+                    this.renderAll();
+                    return;
+                }
                 this.resultRevision = revisionAtStart;
                 this.simulation = {
                     status: 'done',
