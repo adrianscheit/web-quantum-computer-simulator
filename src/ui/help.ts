@@ -17,6 +17,7 @@ export const helpHtml = (): string => {
   (for <code>CX</code>, first the control, then the target).</li>
   <li>Drag a placed gate to move it in time or to another qubit; drop it outside the circuit to remove it.
   Click it to edit its gate type/qubit arguments or delete it.</li>
+  <li>Use <strong>Save</strong> to download the program as a JSON file and <strong>Open</strong> to load one from disk.</li>
   <li>Drag the background to pan, use the mouse wheel / pinch to zoom, and press <kbd>Fit</kbd> to reset the view.</li>
   <li>Press <kbd>Simulate</kbd> to run the circuit locally in a Web Worker; progress and results appear in the results panel.</li>
   <li>All qubits start in |0&gt;. Results below ${minPercent} probability are hidden; qubits fixed across all outcomes are shown in a 100% row.</li>

@@ -258,6 +258,75 @@ describe('App DOM smoke tests', () => {
         expect(document.querySelectorAll('#world .gate').length).toBe(1);
     });
 
+    it('places a new gate before the first gate when clicking left of the circuit grid', () => {
+        document.body.innerHTML = '<div id="app"></div>';
+        const root = document.getElementById('app')!;
+        new App(root);
+
+        const svg = document.getElementById('circuit')!;
+        const gateSelect = document.getElementById('gate-select') as HTMLSelectElement;
+        gateSelect.value = 'H';
+        dispatchFromHappyDom(gateSelect, new window.Event('change', { bubbles: true }));
+        clickPointer(svg, columnCenterX(0), qubitY(0));
+        clickPointer(svg, columnCenterX(1), qubitY(0));
+        expect(document.querySelectorAll('#world .gate').length).toBe(2);
+
+        gateSelect.value = 'X';
+        dispatchFromHappyDom(gateSelect, new window.Event('change', { bubbles: true }));
+        const beforeStartX = GEOMETRY.left - 10;
+        dispatchFromHappyDom(svg, new window.MouseEvent('pointermove', {
+            bubbles: true,
+            clientX: beforeStartX,
+            clientY: qubitY(0),
+        }));
+        expect(document.querySelector('#world .gate.ghost.placement')).not.toBeNull();
+        clickPointer(svg, beforeStartX, qubitY(0));
+
+        const gates = [...document.querySelectorAll('#world .gate')];
+        expect(gates.map((gate) => gate.getAttribute('data-gate'))).toEqual(['X', 'H', 'H']);
+        expect(gates[0].classList.contains('selected')).toBe(true);
+        expect(gates[0].classList.contains('ghost')).toBe(false);
+    });
+
+    it('rewires one connection of a multi-qubit gate on a vertical-only drag', () => {
+        document.body.innerHTML = '<div id="app"></div>';
+        const root = document.getElementById('app')!;
+        new App(root);
+
+        const svg = document.getElementById('circuit')!;
+        svg.getBoundingClientRect = () => ({
+            x: 0, y: 0, left: 0, top: 0, right: 2000, bottom: 2000, width: 2000, height: 2000,
+            toJSON: () => ({}),
+        }) as DOMRect;
+
+        dispatchFromHappyDom(
+            document.getElementById('btn-add-qubit')!,
+            new window.MouseEvent('click', { bubbles: true }),
+        );
+        const gateSelect = document.getElementById('gate-select') as HTMLSelectElement;
+        gateSelect.value = 'CX';
+        dispatchFromHappyDom(gateSelect, new window.Event('change', { bubbles: true }));
+        clickPointer(svg, columnCenterX(0), qubitY(0));
+        clickPointer(svg, columnCenterX(0), qubitY(2));
+        expect(document.querySelectorAll('#world .gate').length).toBe(1);
+
+        const gateEl = document.querySelector('#world .gate[data-op-index="0"]')!;
+        const pointer = (type: string, clientX: number, clientY: number): unknown =>
+            new window.PointerEvent(type, { bubbles: true, cancelable: true, clientX, clientY, button: 0, pointerId: 9 });
+        const dispatchOnWindow = (event: unknown): void => {
+            dispatchFromHappyDom(window as unknown as Element, event);
+        };
+        // Grab the target connection (q2) and drag it vertically to q1 without changing columns.
+        dispatchFromHappyDom(gateEl, pointer('pointerdown', columnCenterX(0), qubitY(2)));
+        dispatchOnWindow(pointer('pointermove', columnCenterX(0), qubitY(1)));
+        dispatchOnWindow(pointer('pointerup', columnCenterX(0), qubitY(1)));
+
+        const inspector = document.getElementById('inspector')!;
+        expect(inspector.querySelector<HTMLSelectElement>('select[data-field="qi"][data-arg="0"]')?.value).toBe('0');
+        expect(inspector.querySelector<HTMLSelectElement>('select[data-field="qi"][data-arg="1"]')?.value).toBe('1');
+        expect(document.querySelectorAll('#world .gate').length).toBe(1);
+    });
+
     it('loads an example from the menu', () => {
         document.body.innerHTML = '<div id="app"></div>';
         const root = document.getElementById('app')!;

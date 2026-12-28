@@ -61,7 +61,8 @@ test('menu is visible and opens without being clipped', async ({ page }) => {
     await expect(dropdown).toBeVisible();
     await expect(dropdown).toBeInViewport();
     await expect(dropdown).toContainText('Clear circuit');
-    await expect(dropdown).toContainText('Program JSON');
+    await expect(dropdown).toContainText('Save program');
+    await expect(dropdown).toContainText('Open program');
     await expect(dropdown.locator('[data-example="bell"]')).toBeVisible();
 
     const viewport = page.viewportSize()!;
@@ -138,6 +139,26 @@ test('gates can be placed and dragged to another qubit and time slot', async ({ 
         elements.map((element) => element.getAttribute('data-gate')),
     );
     expect(orderUndone).toEqual(['H', 'X']);
+});
+
+test('save downloads the program as JSON and open loads it back', async ({ page }) => {
+    await page.locator('#btn-menu').click();
+    await page.locator('[data-example="bell"]').click();
+    await expect(page.locator('#world .gate')).toHaveCount(2);
+
+    const downloadPromise = page.waitForEvent('download');
+    await page.locator('#btn-save').click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toBe('quantum-circuit.json');
+    const path = await download.path();
+    expect(path).not.toBeNull();
+
+    await page.locator('#btn-menu').click();
+    await page.locator('#btn-clear').click();
+    await expect(page.locator('#world .gate')).toHaveCount(0);
+
+    await page.locator('#file-open').setInputFiles(path!);
+    await expect(page.locator('#world .gate')).toHaveCount(2);
 });
 
 test('hover previews click placement and dropping a dragged gate outside removes it', async ({ page }) => {

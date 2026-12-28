@@ -50,7 +50,8 @@ export const APP_TEMPLATE = `
       <button id="btn-undo" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
       <button id="btn-redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
       <button id="btn-fit" title="Fit circuit to view (0)" aria-label="Fit circuit to view">Fit</button>
-      <button id="btn-json" class="hide-small" title="Import / export JSON">JSON</button>
+      <button id="btn-save" class="hide-small" title="Save program as a JSON file">Save</button>
+      <button id="btn-open" class="hide-small" title="Open a program JSON file">Open</button>
       <button id="btn-share" class="hide-small" title="Copy share link">Share</button>
       <div class="menu-wrapper">
         <button id="btn-menu" aria-haspopup="true" aria-expanded="false">Menu ▾</button>
@@ -60,7 +61,8 @@ export const APP_TEMPLATE = `
           <div class="dropdown-label">Examples</div>
           <div id="example-list"></div>
           <hr>
-          <button id="btn-menu-json" class="dropdown-item">Program JSON…</button>
+          <button id="btn-menu-save" class="dropdown-item">Save program…</button>
+          <button id="btn-menu-open" class="dropdown-item">Open program…</button>
           <button id="btn-menu-share" class="dropdown-item">Copy share link</button>
           <hr>
           <label class="dropdown-check">
@@ -82,6 +84,7 @@ export const APP_TEMPLATE = `
     <aside id="inspector" class="panel inspector" hidden></aside>
     <section id="results" class="panel results" hidden></section>
   </main>
+  <input type="file" id="file-open" accept=".json,application/json" hidden>
   <div id="modal" class="modal-backdrop" hidden>
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
       <div class="modal-head">

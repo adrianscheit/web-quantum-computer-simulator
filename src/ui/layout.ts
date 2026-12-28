@@ -104,9 +104,14 @@ export const pointToQubit = (worldY: number, qubits: number): number => {
     return Math.min(Math.max(raw, 0), Math.max(0, qubits - 1));
 };
 
-/** Non-negative time column for a world-space x coordinate. */
+/**
+ * Time column for a world-space x coordinate. Points left of the first column map to `-1`,
+ * which `insertionIndexForColumn` resolves to the beginning of the circuit (before all gates).
+ */
 export const pointToColumn = (worldX: number): number =>
-    Math.max(0, Math.floor((worldX - GEOMETRY.left) / GEOMETRY.columnWidth));
+    worldX < GEOMETRY.left
+        ? -1
+        : Math.floor((worldX - GEOMETRY.left) / GEOMETRY.columnWidth);
 
 /** Insertion index for a click at `column`: before the first gate scheduled later. */
 export const insertionIndexForColumn = (layout: CircuitLayout, column: number): number => {

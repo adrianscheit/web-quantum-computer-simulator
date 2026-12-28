@@ -48,7 +48,9 @@ describe('circuit layout', () => {
         expect(pointToQubit(qubitY(99), 3)).toBe(2);
         expect(pointToQubit(qubitY(-5), 3)).toBe(0);
 
-        expect(pointToColumn(0)).toBe(0);
+        expect(pointToColumn(0)).toBe(-1);
+        expect(pointToColumn(GEOMETRY.left - 1)).toBe(-1);
+        expect(pointToColumn(GEOMETRY.left)).toBe(0);
         expect(pointToColumn(GEOMETRY.left + GEOMETRY.columnWidth * 2.5)).toBe(2);
         expect(columnCenterX(1) - columnCenterX(0)).toBe(GEOMETRY.columnWidth);
     });
@@ -58,6 +60,7 @@ describe('circuit layout', () => {
             { gn: 'H', qi: [0] },
             { gn: 'H', qi: [0] },
         ], 1);
+        expect(insertionIndexForColumn(layout, -1)).toBe(0);
         expect(insertionIndexForColumn(layout, 0)).toBe(1);
         expect(insertionIndexForColumn(layout, 1)).toBe(2);
         expect(insertionIndexForColumn(layout, 5)).toBe(2);

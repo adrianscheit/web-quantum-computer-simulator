@@ -8,7 +8,7 @@ import { clearSavedProgram, isPersistenceEnabled, loadSavedProgram, saveProgram 
 import { runSimulation, type SimulationHandle } from '../worker/client.ts';
 import { helpHtml } from './help.ts';
 import {
-    GEOMETRY, computeLayout, insertionIndexForColumn, isValidDropPoint, pointToColumn, pointToQubit,
+    GEOMETRY, computeLayout, insertionIndexForColumn, isValidDropPoint, pointToColumn, pointToQubit, qubitY,
     type CircuitLayout, type LayoutGate,
 } from './layout.ts';
 import { PanZoom } from './panzoom.ts';
@@ -52,6 +52,8 @@ interface GateDragState {
     startWorldY: number;
     startColumn: number;
     startQubitRow: number;
+    /** Multi-qubit gate: argument whose connection is under the pointer at drag start. */
+    dragArgIndex?: number;
     original: Operation;
     qubits: number;
     moved: boolean;
@@ -285,6 +287,10 @@ export class App {
         if (this.gateDrag?.preview?.remove) {
             hint.textContent = 'Release outside the circuit to remove this gate — move back onto a wire to keep it.';
             hint.classList.add('active', 'danger');
+        } else if (this.gateDrag && this.gateDrag.original.qi.length > 1) {
+            hint.textContent = 'Drag a connection up/down to rewire it, or left/right to move the whole gate. '
+                + 'Release outside the circuit to remove it.';
+            hint.classList.add('active');
         } else if (this.activeGate) {
             const gate = gatesMap.get(this.activeGate);
             const pending = this.placementArgs.length;
@@ -452,9 +458,11 @@ export class App {
         onClick('btn-add-qubit', () => this.attempt(() => this.store.addQubit()));
         onClick('btn-remove-qubit', () => this.attempt(() => this.store.removeLastQubit()));
         onClick('btn-fit', () => this.fitView());
-        onClick('btn-json', () => this.openJsonModal());
+        onClick('btn-save', () => this.saveProgramFile());
+        onClick('btn-open', () => this.openProgramFile());
         onClick('btn-share', () => void this.share());
-        onClick('btn-menu-json', () => this.openJsonModal());
+        onClick('btn-menu-save', () => this.saveProgramFile());
+        onClick('btn-menu-open', () => this.openProgramFile());
         onClick('btn-menu-share', () => void this.share());
         onClick('btn-menu', () => this.toggleMenu());
         onClick('btn-clear', () => {
@@ -485,6 +493,9 @@ export class App {
             if (id) {
                 this.loadExample(id);
             }
+        });
+        byId<HTMLInputElement>('file-open').addEventListener('change', (event) => {
+            void this.handleOpenFile(event);
         });
         byId<HTMLInputElement>('chk-persist').addEventListener('change', (event) => {
             const checkbox = event.target as HTMLInputElement;
@@ -815,6 +826,17 @@ export class App {
             return;
         }
         const world = this.panZoom.screenToWorld(event.clientX, event.clientY);
+        let dragArgIndex: number | undefined;
+        if (operation.qi.length > 1) {
+            let bestDistance = Number.POSITIVE_INFINITY;
+            operation.qi.forEach((qi, argumentIndex) => {
+                const distance = Math.abs(world.y - qubitY(qi));
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    dragArgIndex = argumentIndex;
+                }
+            });
+        }
         this.activeGate = undefined;
         this.placementArgs = [];
         this.placementPreview = undefined;
@@ -827,6 +849,7 @@ export class App {
             startWorldY: world.y,
             startColumn: layoutGate.column,
             startQubitRow: pointToQubit(world.y, state.qubits),
+            dragArgIndex,
             original: { gn: operation.gn, qi: [...operation.qi] },
             qubits: state.qubits,
             moved: false,
@@ -874,20 +897,33 @@ export class App {
             remove = true;
         } else {
             const currentRow = pointToQubit(world.y, qubits);
-            let shift = currentRow - drag.startQubitRow;
-            if (drag.original.qi.length > 0) {
-                const minQi = Math.min(...drag.original.qi);
-                const maxQi = Math.max(...drag.original.qi);
-                shift = Math.min(Math.max(shift, -minQi), Math.max(0, qubits - 1 - maxQi));
-            }
-            operation = {
-                gn: drag.original.gn,
-                qi: drag.original.qi.map((qi) => qi + shift),
-            };
             const targetColumn = Math.max(
                 0,
                 drag.startColumn + Math.round((world.x - drag.startWorldX) / GEOMETRY.columnWidth),
             );
+            const verticalOnly = targetColumn === drag.startColumn;
+            if (verticalOnly && drag.original.qi.length > 1 && drag.dragArgIndex !== undefined) {
+                // Dragging a multi-qubit connection vertically rewires only that connection.
+                const qi = [...drag.original.qi];
+                const takenByOther = drag.original.qi.some(
+                    (value, argumentIndex) => argumentIndex !== drag.dragArgIndex && value === currentRow,
+                );
+                if (!takenByOther) {
+                    qi[drag.dragArgIndex] = currentRow;
+                }
+                operation = { gn: drag.original.gn, qi };
+            } else {
+                let shift = currentRow - drag.startQubitRow;
+                if (drag.original.qi.length > 0) {
+                    const minQi = Math.min(...drag.original.qi);
+                    const maxQi = Math.max(...drag.original.qi);
+                    shift = Math.min(Math.max(shift, -minQi), Math.max(0, qubits - 1 - maxQi));
+                }
+                operation = {
+                    gn: drag.original.gn,
+                    qi: drag.original.qi.map((qi) => qi + shift),
+                };
+            }
             const target = this.findMoveTarget(state.operations, qubits, drag.fromIndex, operation, targetColumn);
             targetIndex = target.targetIndex;
             ghost = target.ghost;
@@ -1171,45 +1207,56 @@ export class App {
         this.renderAll();
     }
 
-    private openJsonModal(): void {
+    private applyProgramDocument(program: ProgramDocument): void {
+        this.simulationHandle?.cancel();
+        this.simulationHandle = undefined;
+        this.simulation = { status: 'idle', progress: 0 };
+        this.selectedIndex = undefined;
+        this.activeGate = undefined;
+        this.placementArgs = [];
+        this.placementPreview = undefined;
+        this.store.loadProgram(program);
+        this.renderAll();
+        requestAnimationFrame(() => this.fitView());
+    }
+
+    private saveProgramFile(): void {
         this.closeMenu();
         const json = serializeProgram(this.documentState(), true);
-        this.openModal('Program JSON', `
-            <p class="muted">Paste legacy <code>Operation[]</code> or version 2 JSON, or copy the current program.</p>
-            <textarea id="json-text" class="json-text" spellcheck="false">${escapeHtml(json)}</textarea>
-            <p id="json-error" class="error-text" hidden></p>
-            <div class="modal-actions">
-                <button id="json-import" class="primary">Import</button>
-                <button id="json-copy">Copy</button>
-            </div>
-        `);
-        const textarea = byId<HTMLTextAreaElement>('json-text');
-        const errorBox = byId('json-error');
-        byId('json-import').addEventListener('click', () => {
-            try {
-                const program = parseProgramJson(textarea.value);
-                this.simulationHandle?.cancel();
-                this.simulationHandle = undefined;
-                this.simulation = { status: 'idle', progress: 0 };
-                this.selectedIndex = undefined;
-                this.activeGate = undefined;
-                this.placementArgs = [];
-                this.placementPreview = undefined;
-                this.store.loadProgram(program);
-                this.closeModal();
-                this.renderAll();
-                requestAnimationFrame(() => this.fitView());
-                this.showToast('Program imported');
-            } catch (error) {
-                errorBox.hidden = false;
-                errorBox.textContent = errorMessage(error);
-            }
-        });
-        byId('json-copy').addEventListener('click', () => {
-            void this.copyText(textarea.value).then((copied) => {
-                this.showToast(copied ? 'JSON copied' : 'Copy failed');
-            });
-        });
+        const blob = new Blob([json], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'quantum-circuit.json';
+        document.body.append(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 0);
+        this.showToast('Saved quantum-circuit.json');
+    }
+
+    private openProgramFile(): void {
+        this.closeMenu();
+        const input = byId<HTMLInputElement>('file-open');
+        input.value = '';
+        input.click();
+    }
+
+    private async handleOpenFile(event: Event): Promise<void> {
+        const input = event.target as HTMLInputElement;
+        const file = input.files?.[0];
+        if (!file) {
+            return;
+        }
+        try {
+            const program = parseProgramJson(await file.text());
+            this.applyProgramDocument(program);
+            this.showToast(`Opened ${file.name}`);
+        } catch (error) {
+            this.showToast(`Could not open file: ${errorMessage(error)}`);
+        } finally {
+            input.value = '';
+        }
     }
 
     private async share(): Promise<void> {

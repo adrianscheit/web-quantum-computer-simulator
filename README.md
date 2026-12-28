@@ -25,7 +25,7 @@ typecheck, tests, build, deploy `dist/`).
   cancellation. Up to **20 qubits** (state space `2^n`).
 - **Results**: probability table with qubit values; low-probability outcomes are hidden (< 2%) and qubits
   fixed across all outcomes get a synthetic 100% row.
-- **JSON import/export** with a versioned v2 format; legacy `Operation[]` JSON is still accepted.
+- **Save / Open program files** in the versioned v2 JSON format; legacy `Operation[]` JSON is still accepted.
 - **Share links** encode the program in the URL hash; opening one loads the circuit into the editor.
 - **Opt-in localStorage persistence** via Menu → “Remember program in this browser” (uncheck to remove).
 
