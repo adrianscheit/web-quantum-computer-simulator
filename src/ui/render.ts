@@ -360,22 +360,22 @@ export const renderCircuit = (
             class: previewWire ? 'wire preview-wire' : 'wire',
         }));
         addText(world, `q${qubit}`, {
-            x: GEOMETRY.left - 36, y: y + 5,
+            x: GEOMETRY.left - 60, y: y + 5,
             'text-anchor': 'end', 'font-size': 16, 'font-weight': 700,
             fill: '#475569', class: previewWire ? 'qubit-label preview-label' : 'qubit-label',
         });
         addText(world, '0 →', {
-            x: wireStartX() + 4, y: y - 10,
-            'text-anchor': 'start', 'font-size': 12, 'font-weight': 600,
-            fill: '#64748b', class: 'io-label input-label',
+            x: wireStartX() - 2, y: y + 4,
+            'text-anchor': 'end', 'font-size': 12, 'font-weight': 600,
+            class: 'io-label input-label',
             'pointer-events': 'none',
         });
         const outcome = !previewWire ? options.qubitResults?.[qubit] : undefined;
         if (outcome) {
             addText(world, formatQubitOutcome(outcome), {
-                x: endX + 8, y: y - 10,
+                x: endX + 2, y: y + 4,
                 'text-anchor': 'start', 'font-size': 12, 'font-weight': 700,
-                fill: '#0f172a', class: 'io-label output-label',
+                class: 'io-label output-label',
                 'pointer-events': 'none',
             });
         }

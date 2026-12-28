@@ -261,6 +261,19 @@ button.danger {
     opacity: 0.65;
 }
 
+.io-label {
+    pointer-events: none;
+    user-select: none;
+}
+
+.io-label.input-label {
+    fill: var(--muted);
+}
+
+.io-label.output-label {
+    fill: var(--text);
+}
+
 .panel .field {
     display: flex;
     flex-direction: column;
