@@ -26,7 +26,7 @@ export const gates: G[] = [
         new C(), new C(1), new C(), new C(),
         new C(), new C(), new C(), new C(0, -1),
         new C(), new C(), new C(0, 1), new C(),
-    ], 'Controlled NOT'),
+    ], 'Controlled Y'),
     new G('CZ', [
         new C(1), new C(), new C(), new C(),
         new C(), new C(1), new C(), new C(),

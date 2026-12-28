@@ -1,4 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { GateSelectComponent } from '../gate-select.component';
+import { GateViewComponent } from '../../gate-view/gate-view.component';
 
 import { DefaultGateComponent } from './default-gate.component';
 
@@ -8,7 +10,7 @@ describe('DefaultGateComponent', () => {
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      declarations: [ DefaultGateComponent ]
+      declarations: [ DefaultGateComponent, GateSelectComponent, GateViewComponent ]
     })
     .compileComponents();
   });

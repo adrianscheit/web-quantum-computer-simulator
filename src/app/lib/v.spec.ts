@@ -3,18 +3,6 @@ import { C } from './c';
 import { gatesMap } from './gates';
 import { V } from './v';
 
-export const vectorsEquals = (a: C[], b: C[], maxError: number = 0.01): boolean => {
-    if (a.length !== b.length) {
-        return false;
-    }
-    for (let i = a.length; i < a.length; ++i) {
-        if (Math.abs(a[i].r - b[i].r) > maxError || Math.abs(a[i].i - b[i].i) > maxError) {
-            return false;
-        }
-    }
-    return true;
-};
-
 describe('Vector tests', () => {
     const v1 = new V([new C(1), new C()]);
     const v2 = new V([new C(1), new C(), new C(), new C(1),]);

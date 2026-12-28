@@ -50,10 +50,10 @@ export class G {
         }
         for (const index of qi) {
             if (!Number.isInteger(index)) {
-                return 'In qubit index is not an integer';
+                return 'Qubit index is not an integer';
             }
             if (index < 0) {
-                return 'Ngative index of qubit';
+                return 'Negative index of qubit';
             }
             if (index >= environment.maxQubitsQuantity) {
                 return `The simulated computer can not be so big: ${index + 1} qubits`;

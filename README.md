@@ -1,27 +1,77 @@
-# WEB Quantum Computer Simulator
+# Web Quantum Computer Simulator
 
-This project was generated with [Angular CLI](https://github.com/angular/angular-cli) version 11.2.2.
+A browser-only quantum circuit simulator built with Angular. A program is a list of quantum gates applied to
+qubits; the state vector is simulated locally in a Web Worker, so no program or result data is sent to a server.
 
-## Development server
+Deployment is automated to GitHub Pages by the CI workflow in `.github/workflows/pipeline.yml`.
 
-Run `ng serve` for a dev server. Navigate to `http://localhost:4200/`. The app will automatically reload if you change any of the source files.
+## Features
 
-## Code scaffolding
+- Gate set: `X`, `Y`, `Z`, `H`, `SP` (phase S), `T`, `CX`, `CY`, `CZ`, `SWAP`, `CCX` (Toffoli), `√X`, `√SWAP`, `CSWAP`.
+- Operation list (1D) and circuit table (2D) program editors.
+- JSON program editor, shareable links, and opt-in `localStorage` persistence.
+- Web Worker simulation with progress reporting and cancellation, plus a result table showing probabilities.
+- "Complement the program" shortcut that appends the reverse sequence of operations.
+- Automation URL API: pass a program (and an optional callback) in the URL hash to run it automatically.
 
-Run `ng generate component component-name` to generate a new component. You can also use `ng generate directive|pipe|service|class|guard|interface|enum|module`.
+## Quick start
 
-## Build
+Requires Node.js 20+ (CI uses 20.x).
 
-Run `ng build` to build the project. The build artifacts will be stored in the `dist/` directory. Use the `--prod` flag for a production build.
+```bash
+npm ci
+npm start          # dev server on http://localhost:4200/
+npm test           # Jest unit tests
+npm run lint       # ESLint (runs with --fix)
+npm run build      # production build into dist/
+```
 
-## Running unit tests
+The production build uses base href `/web-quantum-computer-simulator/` (see `package.json`).
 
-Run `ng test` to execute the unit tests via [Karma](https://karma-runner.github.io).
+`npm run e2e` is a legacy Protractor target and is not part of CI. `npm run d` is a personal release helper
+(pull, lint, test, build, commit, push) — do not run it unless you intend to commit and push.
 
-## Running end-to-end tests
+## Program format
 
-Run `ng e2e` to execute the end-to-end tests via [Protractor](http://www.protractortest.org/).
+A program is a JSON array of operations:
 
-## Further help
+```ts
+interface Operation {
+  gn: GateName;  // gate name, e.g. "X", "H", "CX"
+  qi: number[];  // 0-based qubit indices in the gate's argument order
+}
+```
 
-To get more help on the Angular CLI use `ng help` or go check out the [Angular CLI Overview and Command Reference](https://angular.io/cli) page.
+Example: `[{"gn":"H","qi":[0]},{"gn":"CX","qi":[0,1]}]` prepares a Bell pair on qubits 0 and 1.
+All qubits start in `|0>`; the simulator sizes itself to the highest qubit index + 1. For multi-qubit gates,
+`qi` order matches the gate's input order (e.g. for `CX`, `qi[0]` is the control and `qi[1]` is the target).
+
+## Automation / URL API
+
+Open:
+
+```text
+<origin>/#<URI-encoded program JSON>#<callback URL>
+```
+
+The two parts are separated by `#` characters (both URI-encoded when needed):
+
+- Program JSON — required.
+- Callback URL — optional. When the simulation finishes, the app sends a `GET` request to
+  `<callback URL><URI-encoded JSON results>`. The receiving server must allow the page origin (CORS).
+
+The results payload is an array of objects shaped `{ "propability": number, "values": (boolean | null)[] }`
+(the field name is currently spelled `propability` in the API). `values` uses `null`/empty for qubits that are
+not fixed across all outcomes.
+
+`sample-api-user/index.js` is a minimal callback server on port 12345 that prints incoming results.
+
+## Internals & contributing
+
+See [AGENTS.md](AGENTS.md) for the architecture, data flow, coding/testing conventions, and the rework backlog.
+
+## License
+
+See the "Legal" section in the app for conditions and third-party licenses. The repository's `package.json`
+declares `UNLICENSED`.
+
