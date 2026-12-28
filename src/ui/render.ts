@@ -6,19 +6,28 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 
 export interface DragPreview {
     fromIndex: number;
+    ghost?: LayoutGate;
+    /** Dragged pointer is outside any valid drop target; releasing removes the gate. */
+    remove?: boolean;
+}
+
+export interface PlacementPreview {
     ghost: LayoutGate;
+    qubits: number;
 }
 
 export interface RenderOptions {
     selectedIndex?: number;
-    activeGateName?: string;
     drag?: DragPreview;
+    placement?: PlacementPreview;
 }
 
 export interface GateRenderState {
     selected?: boolean;
     dragging?: boolean;
+    removing?: boolean;
     ghost?: boolean;
+    placement?: boolean;
 }
 
 const svgEl = <K extends keyof SVGElementTagNameMap>(
@@ -177,8 +186,14 @@ const renderGate = (
     if (state.dragging) {
         classes.push('dragging');
     }
+    if (state.removing) {
+        classes.push('removing');
+    }
     if (ghost) {
         classes.push('ghost');
+    }
+    if (state.placement) {
+        classes.push('placement');
     }
     const attributes: Record<string, string | number> = {
         class: classes.join(' '),
@@ -188,8 +203,8 @@ const renderGate = (
         attributes['data-op-index'] = opIndex;
     }
     const group = svgEl('g', attributes);
-    const stroke = selected ? '#2563eb' : ghost ? '#2563eb' : error ? '#dc2626' : '#334155';
-    const strokeWidth = selected || ghost ? 3 : error ? 2.5 : 1.5;
+    const stroke = selected || ghost ? '#2563eb' : state.removing || error ? '#dc2626' : '#334155';
+    const strokeWidth = selected || ghost ? 3 : state.removing || error ? 2.5 : 1.5;
 
     const title = svgEl('title');
     const args = operation.qi.map((qi) => `q${qi}`).join(', ');
@@ -245,17 +260,20 @@ export const renderCircuit = (
 ): void => {
     world.replaceChildren();
     const endX = wireEndX(layout);
+    const previewQubits = Math.max(layout.qubits, options.placement?.qubits ?? 0);
 
-    for (let qubit = 0; qubit < layout.qubits; ++qubit) {
+    for (let qubit = 0; qubit < previewQubits; ++qubit) {
         const y = qubitY(qubit);
+        const previewWire = qubit >= layout.qubits;
         world.append(svgEl('line', {
             x1: wireStartX(), y1: y, x2: endX, y2: y,
-            stroke: '#94a3b8', 'stroke-width': 2, class: 'wire',
+            stroke: '#94a3b8', 'stroke-width': 2,
+            class: previewWire ? 'wire preview-wire' : 'wire',
         }));
         addText(world, `q${qubit}`, {
             x: GEOMETRY.left - 36, y: y + 5,
             'text-anchor': 'end', 'font-size': 16, 'font-weight': 700,
-            fill: '#475569', class: 'qubit-label',
+            fill: '#475569', class: previewWire ? 'qubit-label preview-label' : 'qubit-label',
         });
     }
 
@@ -263,9 +281,13 @@ export const renderCircuit = (
         renderGate(world, gate, layout.qubits, {
             selected: gate.opIndex === options.selectedIndex,
             dragging: gate.opIndex === options.drag?.fromIndex,
+            removing: gate.opIndex === options.drag?.fromIndex && options.drag?.remove === true,
         });
     }
-    if (options.drag) {
+    if (options.drag?.ghost) {
         renderGate(world, options.drag.ghost, layout.qubits, { ghost: true });
+    }
+    if (options.placement) {
+        renderGate(world, options.placement.ghost, previewQubits, { ghost: true, placement: true });
     }
 };

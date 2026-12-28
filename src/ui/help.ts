@@ -12,8 +12,10 @@ export const helpHtml = (): string => {
     return `
 <h3>Quick start</h3>
 <ul>
-  <li>Choose a gate from the <strong>Gate</strong> dropdown in the top bar, then click a wire to place it.</li>
-  <li>Drag a placed gate to move it in time or to another qubit; click it to edit its gate type/qubit arguments or delete it.</li>
+  <li>Choose a gate from the <strong>Gate</strong> dropdown in the top bar, then hover a wire to preview the
+  snapped position and click to place it.</li>
+  <li>Drag a placed gate to move it in time or to another qubit; drop it outside the circuit to remove it.
+  Click it to edit its gate type/qubit arguments or delete it.</li>
   <li>Drag the background to pan, use the mouse wheel / pinch to zoom, and press <kbd>Fit</kbd> to reset the view.</li>
   <li>Press <kbd>Simulate</kbd> to run the circuit locally in a Web Worker; progress and results appear in the results panel.</li>
   <li>All qubits start in |0&gt;. Results below ${minPercent} probability are hidden; qubits fixed across all outcomes are shown in a 100% row.</li>

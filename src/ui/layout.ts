@@ -85,6 +85,18 @@ export const wireStartX = (): number => GEOMETRY.left - 18;
 export const wireEndX = (layout: CircuitLayout): number =>
     Math.max(GEOMETRY.left + layout.columns * GEOMETRY.columnWidth + 20, layout.width - 24);
 
+/**
+ * Whether a world-space point is a valid drop target for a gate: on an existing qubit row and
+ * horizontally within the circuit's wire area. Points outside this region remove a dragged gate.
+ */
+export const isValidDropPoint = (layout: CircuitLayout, worldX: number, worldY: number): boolean => {
+    const row = Math.round((worldY - GEOMETRY.top) / GEOMETRY.rowHeight);
+    if (row < 0 || row >= layout.qubits) {
+        return false;
+    }
+    return worldX >= wireStartX() && worldX <= layout.width;
+};
+
 /** Clamped qubit row for a world-space y coordinate. */
 export const pointToQubit = (worldY: number, qubits: number): number => {
     const raw = Math.round((worldY - GEOMETRY.top) / GEOMETRY.rowHeight);

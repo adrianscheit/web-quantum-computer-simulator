@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { Window } from 'happy-dom';
 import { App } from './app.ts';
-import { GEOMETRY, qubitY } from './layout.ts';
+import { GEOMETRY, columnCenterX, qubitY } from './layout.ts';
 
 let window: Window;
 
@@ -96,6 +96,83 @@ describe('App DOM smoke tests', () => {
         );
         expect(document.querySelectorAll('#world .gate').length).toBe(1);
         expect(document.querySelector('#world .gate')?.getAttribute('data-gate')).toBe('X');
+    });
+
+    it('previews and highlights the target position while a gate is armed for click placement', () => {
+        document.body.innerHTML = '<div id="app"></div>';
+        const root = document.getElementById('app')!;
+        new App(root);
+
+        const gateSelect = document.getElementById('gate-select') as HTMLSelectElement;
+        gateSelect.value = 'H';
+        dispatchFromHappyDom(gateSelect, new window.Event('change', { bubbles: true }));
+        expect(document.querySelectorAll('#world .gate').length).toBe(0);
+
+        const svg = document.getElementById('circuit')!;
+        dispatchFromHappyDom(svg, new window.MouseEvent('pointermove', {
+            bubbles: true,
+            clientX: columnCenterX(1),
+            clientY: qubitY(1),
+        }));
+        const ghost = document.querySelector('#world .gate.ghost.placement');
+        expect(ghost?.getAttribute('data-gate')).toBe('H');
+        expect(ghost?.getAttribute('data-op-index')).toBeNull();
+
+        // Leaving the diagram removes the preview.
+        dispatchFromHappyDom(svg, new window.Event('pointerleave'));
+        expect(document.querySelector('#world .gate.ghost.placement')).toBeNull();
+
+        // Hovering again and clicking places a real, selected gate and clears the preview.
+        dispatchFromHappyDom(svg, new window.MouseEvent('pointermove', {
+            bubbles: true,
+            clientX: columnCenterX(1),
+            clientY: qubitY(1),
+        }));
+        expect(document.querySelector('#world .gate.ghost.placement')).not.toBeNull();
+        clickPointer(svg, columnCenterX(1), qubitY(1));
+        expect(document.querySelectorAll('#world .gate').length).toBe(1);
+        expect(document.querySelector('#world .gate.ghost.placement')).toBeNull();
+        expect(document.querySelector('#world .gate.selected')).not.toBeNull();
+        expect(document.getElementById('inspector')!.hidden).toBe(false);
+    });
+
+    it('removes a dragged gate when dropped outside any valid place and can undo it', () => {
+        document.body.innerHTML = '<div id="app"></div>';
+        const root = document.getElementById('app')!;
+        new App(root);
+
+        const svg = document.getElementById('circuit')!;
+        svg.getBoundingClientRect = () => ({
+            x: 0, y: 0, left: 0, top: 0, right: 2000, bottom: 2000, width: 2000, height: 2000,
+            toJSON: () => ({}),
+        }) as DOMRect;
+
+        const gateSelect = document.getElementById('gate-select') as HTMLSelectElement;
+        gateSelect.value = 'H';
+        dispatchFromHappyDom(gateSelect, new window.Event('change', { bubbles: true }));
+        clickPointer(svg, columnCenterX(0), qubitY(0));
+        expect(document.querySelectorAll('#world .gate').length).toBe(1);
+
+        const gateEl = document.querySelector('#world .gate[data-op-index="0"]')!;
+        const pointer = (type: string, clientX: number, clientY: number): unknown =>
+            new window.PointerEvent(type, { bubbles: true, cancelable: true, clientX, clientY, button: 0, pointerId: 7 });
+        const dispatchOnWindow = (event: unknown): void => dispatchFromHappyDom(window as unknown as Element, event);
+        dispatchFromHappyDom(gateEl, pointer('pointerdown', columnCenterX(0), qubitY(0)));
+        // Move above the top wire, which is outside any valid drop target.
+        dispatchOnWindow(pointer('pointermove', columnCenterX(0), 0));
+        expect(document.querySelector('#world .gate.removing')).not.toBeNull();
+        expect(document.querySelector('#world .gate.ghost')).toBeNull();
+        expect(document.getElementById('hint')!.textContent).toContain('Release outside the circuit to remove');
+
+        dispatchOnWindow(pointer('pointerup', columnCenterX(0), 0));
+        expect(document.querySelectorAll('#world .gate').length).toBe(0);
+        expect(document.getElementById('hint')!.classList.contains('danger')).toBe(false);
+
+        dispatchFromHappyDom(
+            document.getElementById('btn-undo')!,
+            new window.MouseEvent('click', { bubbles: true }),
+        );
+        expect(document.querySelectorAll('#world .gate').length).toBe(1);
     });
 
     it('loads an example from the menu', () => {

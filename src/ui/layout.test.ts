@@ -5,6 +5,7 @@ import {
     columnCenterX,
     computeLayout,
     insertionIndexForColumn,
+    isValidDropPoint,
     pointToColumn,
     pointToQubit,
     qiForGateAtRow,
@@ -69,5 +70,18 @@ describe('circuit layout', () => {
         expect(qiForGateAtRow(2, 2, 3)).toEqual([1, 2]);
         expect(qiForGateAtRow(3, 2, 3)).toEqual([0, 1, 2]);
         expect(qiForGateAtRow(2, 0, 1)).toEqual([]);
+    });
+
+    it('recognizes only points inside the circuit grid as valid drop targets', () => {
+        const layout = computeLayout([], 2);
+        expect(isValidDropPoint(layout, GEOMETRY.left, qubitY(0))).toBe(true);
+        expect(isValidDropPoint(layout, GEOMETRY.left, qubitY(1))).toBe(true);
+        expect(isValidDropPoint(layout, layout.width, qubitY(1))).toBe(true);
+        // Above the first wire and below the last wire.
+        expect(isValidDropPoint(layout, GEOMETRY.left, qubitY(0) - GEOMETRY.rowHeight)).toBe(false);
+        expect(isValidDropPoint(layout, GEOMETRY.left, qubitY(2))).toBe(false);
+        // Left of the wires / right of the circuit.
+        expect(isValidDropPoint(layout, 10, qubitY(0))).toBe(false);
+        expect(isValidDropPoint(layout, layout.width + 10, qubitY(0))).toBe(false);
     });
 });

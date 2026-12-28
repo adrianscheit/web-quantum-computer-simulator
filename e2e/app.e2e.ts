@@ -139,3 +139,31 @@ test('gates can be placed and dragged to another qubit and time slot', async ({ 
     );
     expect(orderUndone).toEqual(['H', 'X']);
 });
+
+test('hover previews click placement and dropping a dragged gate outside removes it', async ({ page }) => {
+    await page.selectOption('#gate-select', 'H');
+    const target = await worldToScreen(page, columnX(0), qubitY(0));
+    await page.mouse.move(target.x, target.y);
+    const ghost = page.locator('#world .gate.ghost.placement');
+    await expect(ghost).toHaveCount(1);
+    await expect(ghost).toHaveAttribute('data-gate', 'H');
+
+    await page.mouse.click(target.x, target.y);
+    await expect(page.locator('#world .gate')).toHaveCount(1);
+    await expect(page.locator('#world .gate.ghost.placement')).toHaveCount(0);
+
+    // Drag above the top wire, which is outside any valid drop target.
+    const gateLocator = page.locator('#world .gate[data-op-index="0"]');
+    const box = await gateLocator.boundingBox();
+    expect(box).not.toBeNull();
+    const outside = await worldToScreen(page, columnX(0), GEOMETRY.top - GEOMETRY.rowHeight);
+    await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(outside.x, outside.y, { steps: 6 });
+    await expect(page.locator('#world .gate.removing')).toHaveCount(1);
+    await page.mouse.up();
+    await expect(page.locator('#world .gate')).toHaveCount(0);
+
+    await page.locator('#btn-undo').click();
+    await expect(page.locator('#world .gate')).toHaveCount(1);
+});
