@@ -47,7 +47,8 @@ src/
     client.ts      runSimulation() -> { cancel() }; worker URL is ./simulation.worker.js
   ui/
     store.ts       ProgramStore: immutable snapshots + undo/redo, qubit auto-growth, max qubit guard
-    layout.ts      pure scheduling into columns + geometry/point helpers
+    layout.ts      pure scheduling into columns + geometry/point helpers + findMoveTarget
+    edit.ts        pure drag-edit helpers: connection rewire/swap, clamped gate shift, operation equality
     render.ts      SVG renderer (wires, gate symbols, control dots/targets/connectors, selections/errors)
     panzoom.ts     pointer drag pan, wheel/pinch zoom around cursor, fit, background click
     template.ts    app HTML template, escapeHtml, qubitRoleLabel
@@ -103,12 +104,15 @@ scripts/build.ts   Bun.build app HTML + separate simulation.worker.js into dist/
   are dragged via pointer events on the gate (`handleGatePointerDown` + window pointermove/up listeners) and
   relocated in one undo step with `ProgramStore.relocateOperation`; a ghost gate previews the snapped target
   in the reflowed candidate layout. For a multi-qubit gate, a vertical-only drag (no left/right column change)
-  rewires only the grabbed connection (nearest argument row at drag start) to the pointer row; moving
-  left/right relocates the whole gate. Dropping outside any valid place (`isValidDropPoint`: off the qubit rows,
-  left of the wires, right of the circuit, or outside the SVG) marks the original `.removing` and removes the
-  gate in one undo step. Save/Open toolbar and menu buttons download/load the versioned program JSON as a file
-  (`quantum-circuit.json`) instead of using a JSON edit dialog. `findMoveTarget` searches candidate insertion positions and picks the layout column
-  closest to the dragged time slot. Right-click (`contextmenu`) on the SVG cancels like `Esc` (closes
+  rewires only the grabbed connection (nearest argument row at drag start) to the pointer row; dropping it on a
+  row already used by another argument of the same gate swaps those two connections instead of collapsing. A
+  vertical-only drag keeps the gate's operation index (same time slot) and previews in place; moving left/right
+  relocates the whole gate via `findMoveTarget`, which searches candidate insertion positions and picks the
+  layout column closest to the dragged time slot. Dropping outside any valid place (`isValidDropPoint`: off the
+  qubit rows, left of the wires, right of the circuit, or outside the SVG) marks the original `.removing` and
+  removes the gate in one undo step. Save/Open toolbar and menu buttons download/load the versioned program JSON
+  as a file (`quantum-circuit.json`) instead of using a JSON edit dialog. Right-click (`contextmenu`) on the SVG
+  cancels like `Esc` (closes
   menu/modal, disarms placement, clears selection) and suppresses the browser context menu. All user/JSON-derived
   strings inserted into HTML must be escaped with `escapeHtml`; SVG text uses `textContent`. The top bar wraps
   (`flex-wrap`) instead of scrolling horizontally, keeping the Menu button and its dropdown always visible;

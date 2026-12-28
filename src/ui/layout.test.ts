@@ -4,6 +4,7 @@ import {
     GEOMETRY,
     columnCenterX,
     computeLayout,
+    findMoveTarget,
     insertionIndexForColumn,
     isValidDropPoint,
     pointToColumn,
@@ -98,5 +99,24 @@ describe('circuit layout', () => {
         // Left of the wires / right of the circuit.
         expect(isValidDropPoint(layout, 10, qubitY(0))).toBe(false);
         expect(isValidDropPoint(layout, layout.width + 10, qubitY(0))).toBe(false);
+    });
+
+    it('finds the insertion position whose reflowed column is closest to the target column', () => {
+        const operations: Operation[] = [
+            { gn: 'H', qi: [0] },
+            { gn: 'X', qi: [0] },
+        ];
+        const target = findMoveTarget(operations, 1, 1, { gn: 'X', qi: [0] }, 0);
+        expect(target.targetIndex).toBe(0);
+        expect(target.ghost.column).toBe(0);
+        expect(target.layout.gates.map((gate) => gate.operation.gn)).toEqual(['X', 'H']);
+
+        // Ties prefer keeping the gate closer to its original index.
+        const disjoint: Operation[] = [
+            { gn: 'H', qi: [0] },
+            { gn: 'X', qi: [1] },
+        ];
+        const tied = findMoveTarget(disjoint, 2, 0, { gn: 'H', qi: [0] }, 0);
+        expect(tied.targetIndex).toBe(0);
     });
 });

@@ -6,9 +6,10 @@ import { parseProgramJson, serializeProgram, type ProgramDocument } from '../io/
 import { buildShareUrl, decodeShareHash } from '../io/share.ts';
 import { clearSavedProgram, isPersistenceEnabled, loadSavedProgram, saveProgram } from '../io/storage.ts';
 import { runSimulation, type SimulationHandle } from '../worker/client.ts';
+import { sameOperation, rewriteDraggedOperation } from './edit.ts';
 import { helpHtml } from './help.ts';
 import {
-    GEOMETRY, computeLayout, insertionIndexForColumn, isValidDropPoint, pointToColumn, pointToQubit, qubitY,
+    GEOMETRY, computeLayout, findMoveTarget, insertionIndexForColumn, isValidDropPoint, pointToColumn, pointToQubit, qubitY,
     type CircuitLayout, type LayoutGate,
 } from './layout.ts';
 import { PanZoom } from './panzoom.ts';
@@ -88,6 +89,12 @@ const byId = <T extends Element = HTMLElement>(id: string): T => {
 };
 
 const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+const samePreview = (a: GateDragPreview, b: GateDragPreview): boolean =>
+    a.targetIndex === b.targetIndex
+    && a.remove === b.remove
+    && a.ghost?.column === b.ghost?.column
+    && sameOperation(a.operation, b.operation);
 
 const formatProbability = (probability: number): string => {
     const percent = probability * 100;
@@ -288,8 +295,8 @@ export class App {
             hint.textContent = 'Release outside the circuit to remove this gate — move back onto a wire to keep it.';
             hint.classList.add('active', 'danger');
         } else if (this.gateDrag && this.gateDrag.original.qi.length > 1) {
-            hint.textContent = 'Drag a connection up/down to rewire it, or left/right to move the whole gate. '
-                + 'Release outside the circuit to remove it.';
+            hint.textContent = 'Drag a connection up/down to rewire or swap it with another connection, '
+                + 'or left/right to move the whole gate. Release outside the circuit to remove it.';
             hint.classList.add('active');
         } else if (this.activeGate) {
             const gate = gatesMap.get(this.activeGate);
@@ -685,9 +692,7 @@ export class App {
             || previous.qubits !== next.qubits
             || previous.insertIndex !== next.insertIndex
             || previous.ghost.column !== next.ghost.column
-            || previous.ghost.operation.gn !== next.ghost.operation.gn
-            || previous.ghost.operation.qi.length !== next.ghost.operation.qi.length
-            || previous.ghost.operation.qi.some((value, index) => value !== next.ghost.operation.qi[index]);
+            || !sameOperation(previous.ghost.operation, next.ghost.operation);
         if (!changed) {
             return;
         }
@@ -756,50 +761,6 @@ export class App {
         }
         this.selectedIndex = plan.insertIndex;
         this.renderAll();
-    }
-
-    private findMoveTarget(
-        operations: readonly Operation[],
-        qubits: number,
-        fromIndex: number,
-        targetOperation: Operation,
-        targetColumn: number,
-    ): { targetIndex: number; ghost: LayoutGate; layout: CircuitLayout } {
-        const remaining = operations.filter((_, index) => index !== fromIndex);
-        let bestIndex = Math.min(fromIndex, remaining.length);
-        let bestDiff = Number.POSITIVE_INFINITY;
-        let bestGhost: LayoutGate | undefined;
-        let bestLayout: CircuitLayout | undefined;
-        for (let candidateIndex = 0; candidateIndex <= remaining.length; ++candidateIndex) {
-            const candidate = [...remaining];
-            candidate.splice(candidateIndex, 0, targetOperation);
-            const layout = computeLayout(candidate, qubits);
-            const candidateGate = layout.gates[candidateIndex];
-            if (!candidateGate) {
-                continue;
-            }
-            const diff = Math.abs(candidateGate.column - targetColumn);
-            const closerToOriginal = Math.abs(candidateIndex - fromIndex) < Math.abs(bestIndex - fromIndex);
-            if (diff < bestDiff || (diff === bestDiff && closerToOriginal)) {
-                bestDiff = diff;
-                bestIndex = candidateIndex;
-                bestGhost = candidateGate;
-                bestLayout = layout;
-            }
-        }
-        if (!bestGhost || !bestLayout) {
-            const candidate = [...remaining];
-            candidate.splice(bestIndex, 0, targetOperation);
-            bestLayout = computeLayout(candidate, qubits);
-            bestGhost = bestLayout.gates[bestIndex] ?? {
-                opIndex: bestIndex,
-                column: targetColumn,
-                operation: targetOperation,
-                gate: gatesMap.get(targetOperation.gn),
-                error: undefined,
-            };
-        }
-        return { targetIndex: bestIndex, ghost: bestGhost, layout: bestLayout };
     }
 
     private handleGatePointerDown(event: PointerEvent): void {
@@ -886,60 +847,50 @@ export class App {
         const validDrop = this.isPointInsideSvg(event.clientX, event.clientY)
             && isValidDropPoint(layout, world.x, world.y);
         const previous = drag.preview;
-        let targetIndex: number;
-        let operation: Operation;
-        let ghost: LayoutGate | undefined;
-        let previewLayout: CircuitLayout | undefined;
-        let remove = false;
+        let preview: GateDragPreview;
         if (!validDrop) {
-            targetIndex = drag.fromIndex;
-            operation = drag.original;
-            remove = true;
+            preview = { targetIndex: drag.fromIndex, operation: drag.original, remove: true };
         } else {
-            const currentRow = pointToQubit(world.y, qubits);
+            const targetRow = pointToQubit(world.y, qubits);
             const targetColumn = Math.max(
                 0,
                 drag.startColumn + Math.round((world.x - drag.startWorldX) / GEOMETRY.columnWidth),
             );
             const verticalOnly = targetColumn === drag.startColumn;
-            if (verticalOnly && drag.original.qi.length > 1 && drag.dragArgIndex !== undefined) {
-                // Dragging a multi-qubit connection vertically rewires only that connection.
-                const qi = [...drag.original.qi];
-                const takenByOther = drag.original.qi.some(
-                    (value, argumentIndex) => argumentIndex !== drag.dragArgIndex && value === currentRow,
-                );
-                if (!takenByOther) {
-                    qi[drag.dragArgIndex] = currentRow;
-                }
-                operation = { gn: drag.original.gn, qi };
+            const operation = rewriteDraggedOperation({
+                original: drag.original,
+                targetRow,
+                startRow: drag.startQubitRow,
+                qubits,
+                verticalOnly,
+                argumentIndex: drag.dragArgIndex,
+            });
+            if (verticalOnly) {
+                // Staying in the same time slot: rewire/swap in place, never reorder.
+                const candidate = [...state.operations];
+                candidate[drag.fromIndex] = operation;
+                const candidateLayout = computeLayout(candidate, qubits);
+                preview = {
+                    targetIndex: drag.fromIndex,
+                    operation,
+                    ghost: candidateLayout.gates[drag.fromIndex],
+                    layout: candidateLayout,
+                };
             } else {
-                let shift = currentRow - drag.startQubitRow;
-                if (drag.original.qi.length > 0) {
-                    const minQi = Math.min(...drag.original.qi);
-                    const maxQi = Math.max(...drag.original.qi);
-                    shift = Math.min(Math.max(shift, -minQi), Math.max(0, qubits - 1 - maxQi));
-                }
-                operation = {
-                    gn: drag.original.gn,
-                    qi: drag.original.qi.map((qi) => qi + shift),
+                const target = findMoveTarget(state.operations, qubits, drag.fromIndex, operation, targetColumn);
+                preview = {
+                    targetIndex: target.targetIndex,
+                    operation,
+                    ghost: target.ghost,
+                    layout: target.layout,
                 };
             }
-            const target = this.findMoveTarget(state.operations, qubits, drag.fromIndex, operation, targetColumn);
-            targetIndex = target.targetIndex;
-            ghost = target.ghost;
-            previewLayout = target.layout;
         }
-        const changed = !previous
-            || previous.targetIndex !== targetIndex
-            || previous.remove !== remove
-            || previous.ghost?.column !== ghost?.column
-            || previous.operation.gn !== operation.gn
-            || previous.operation.qi.length !== operation.qi.length
-            || previous.operation.qi.some((value, qiIndex) => value !== operation.qi[qiIndex]);
-        drag.preview = { targetIndex, operation, ghost, layout: previewLayout, remove };
-        if (changed) {
-            this.renderAll();
+        if (previous && samePreview(previous, preview)) {
+            return;
         }
+        drag.preview = preview;
+        this.renderAll();
     }
 
     private finishGateDrag(event: PointerEvent, canceled: boolean): void {

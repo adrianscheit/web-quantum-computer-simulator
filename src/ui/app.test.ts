@@ -327,6 +327,59 @@ describe('App DOM smoke tests', () => {
         expect(document.querySelectorAll('#world .gate').length).toBe(1);
     });
 
+    it('swaps two connections when a multi-qubit connection is dropped on another connection', () => {
+        document.body.innerHTML = '<div id="app"></div>';
+        const root = document.getElementById('app')!;
+        new App(root);
+
+        const svg = document.getElementById('circuit')!;
+        svg.getBoundingClientRect = () => ({
+            x: 0, y: 0, left: 0, top: 0, right: 2000, bottom: 2000, width: 2000, height: 2000,
+            toJSON: () => ({}),
+        }) as DOMRect;
+
+        dispatchFromHappyDom(
+            document.getElementById('btn-add-qubit')!,
+            new window.MouseEvent('click', { bubbles: true }),
+        );
+        const gateSelect = document.getElementById('gate-select') as HTMLSelectElement;
+        gateSelect.value = 'CX';
+        dispatchFromHappyDom(gateSelect, new window.Event('change', { bubbles: true }));
+        clickPointer(svg, columnCenterX(0), qubitY(0));
+        clickPointer(svg, columnCenterX(0), qubitY(2));
+        expect(document.querySelectorAll('#world .gate').length).toBe(1);
+        expect(document.querySelector('#world .gate title')?.textContent).toContain('on q0, q2');
+
+        const gateEl = document.querySelector('#world .gate[data-op-index="0"]')!;
+        const pointer = (type: string, clientX: number, clientY: number): unknown =>
+            new window.PointerEvent(type, { bubbles: true, cancelable: true, clientX, clientY, button: 0, pointerId: 11 });
+        const dispatchOnWindow = (event: unknown): void => {
+            dispatchFromHappyDom(window as unknown as Element, event);
+        };
+        // Grab the target connection (q2) and drop it onto the control row (q0) in the same column.
+        dispatchFromHappyDom(gateEl, pointer('pointerdown', columnCenterX(0), qubitY(2)));
+        dispatchOnWindow(pointer('pointermove', columnCenterX(0), qubitY(0)));
+        expect(document.querySelector('#world .gate.ghost title')?.textContent).toContain('on q2, q0');
+        dispatchOnWindow(pointer('pointerup', columnCenterX(0), qubitY(0)));
+        expect(document.querySelector('#world .gate title')?.textContent).toContain('on q2, q0');
+
+        const inspector = document.getElementById('inspector')!;
+        const selectedArg = (argument: number): string | undefined =>
+            inspector.querySelector(`select[data-field="qi"][data-arg="${argument}"] option[selected]`)?.getAttribute('value')
+            ?? undefined;
+        expect(selectedArg(0)).toBe('2');
+        expect(selectedArg(1)).toBe('0');
+        expect(document.querySelectorAll('#world .gate').length).toBe(1);
+
+        // The swap is one undo step.
+        dispatchFromHappyDom(
+            document.getElementById('btn-undo')!,
+            new window.MouseEvent('click', { bubbles: true }),
+        );
+        expect(document.querySelectorAll('#world .gate').length).toBe(1);
+        expect(document.querySelector('#world .gate title')?.textContent).toContain('on q0, q2');
+    });
+
     it('loads an example from the menu', () => {
         document.body.innerHTML = '<div id="app"></div>';
         const root = document.getElementById('app')!;

@@ -1,5 +1,5 @@
 import { MAX_QUBITS, type Operation } from '../core/domain.ts';
-import type { Gate } from '../core/gates.ts';
+import { gatesMap, type Gate } from '../core/gates.ts';
 import { validateOperation } from '../core/validate.ts';
 
 /** Shared diagram geometry (world coordinates, before pan/zoom). */
@@ -117,4 +117,59 @@ export const pointToColumn = (worldX: number): number =>
 export const insertionIndexForColumn = (layout: CircuitLayout, column: number): number => {
     const found = layout.gates.find((gate) => gate.column > column);
     return found ? found.opIndex : layout.gates.length;
+};
+
+export interface MoveTarget {
+    targetIndex: number;
+    ghost: LayoutGate;
+    /** Candidate layout including the relocated gate at `targetIndex`. */
+    layout: CircuitLayout;
+}
+
+/**
+ * Choose where to insert `targetOperation` (removed from `fromIndex`) so the reflowed layout
+ * column is closest to `targetColumn`; ties prefer positions closer to the original index.
+ */
+export const findMoveTarget = (
+    operations: readonly Operation[],
+    qubits: number,
+    fromIndex: number,
+    targetOperation: Operation,
+    targetColumn: number,
+): MoveTarget => {
+    const remaining = operations.filter((_, index) => index !== fromIndex);
+    let bestIndex = Math.min(fromIndex, remaining.length);
+    let bestDiff = Number.POSITIVE_INFINITY;
+    let bestGhost: LayoutGate | undefined;
+    let bestLayout: CircuitLayout | undefined;
+    for (let candidateIndex = 0; candidateIndex <= remaining.length; ++candidateIndex) {
+        const candidate = [...remaining];
+        candidate.splice(candidateIndex, 0, targetOperation);
+        const layout = computeLayout(candidate, qubits);
+        const candidateGate = layout.gates[candidateIndex];
+        if (!candidateGate) {
+            continue;
+        }
+        const diff = Math.abs(candidateGate.column - targetColumn);
+        const closerToOriginal = Math.abs(candidateIndex - fromIndex) < Math.abs(bestIndex - fromIndex);
+        if (diff < bestDiff || (diff === bestDiff && closerToOriginal)) {
+            bestDiff = diff;
+            bestIndex = candidateIndex;
+            bestGhost = candidateGate;
+            bestLayout = layout;
+        }
+    }
+    if (!bestGhost || !bestLayout) {
+        const candidate = [...remaining];
+        candidate.splice(bestIndex, 0, targetOperation);
+        bestLayout = computeLayout(candidate, qubits);
+        bestGhost = bestLayout.gates[bestIndex] ?? {
+            opIndex: bestIndex,
+            column: targetColumn,
+            operation: targetOperation,
+            gate: gatesMap.get(targetOperation.gn),
+            error: undefined,
+        };
+    }
+    return { targetIndex: bestIndex, ghost: bestGhost, layout: bestLayout };
 };
