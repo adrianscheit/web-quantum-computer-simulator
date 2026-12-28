@@ -3,7 +3,90 @@
 Agent-facing guide for this repository. User-facing setup and URL/API docs are in [README.md](README.md);
 do not duplicate them here.
 
-## Stack & layout
+## Rework direction (current goal)
+
+The repo is being rewritten into a small static app:
+
+- **Tooling:** Node/npm/Angular/Jest/Protractor → **Bun** (package manager, scripts, `bun test`, `bun build`;
+  `tsc --noEmit` for typecheck; likely Biome for lint/format; Playwright for e2e; `happy-dom` for DOM tests).
+- **UI:** Angular → **framework-free TypeScript + DOM + SVG** with a small explicit store and pure
+  layout/render modules. No component framework.
+- **Primary UX:** the 1D list + 2D table views → a **zoomable/pannable 2D circuit diagram** (horizontal qubit
+  wires, time left→right, real gate symbols, drag-and-drop editing). JSON stays as import/export; a compact
+  operation list/inspector is optional.
+- **Engine:** framework-free typed-array simulation core in a Web Worker: `Float64Array` state/gate matrices
+  with reused scratch buffers instead of `C` objects; pure testable `simulate(...)` loop; thin worker adapter.
+- **Compatibility:** keep accepting legacy `Operation[]` (`{gn, qi}`) programs and legacy URL/callback behavior;
+  add a versioned v2 program format and a compatibility plan for renaming `propability` → `probability`.
+- **Non-goals:** backend/server simulation, accounts, anything requiring program data to leave the browser.
+
+### Target layout (indicative)
+
+```text
+src/
+  core/          framework-free: complex/typed-array engine, gate registry, circuit model + validation,
+                 simulate(operations, qubits, onProgress), result calculation
+  worker/        thin Web Worker wrapper (message protocol, progress throttle, cancel)
+  ui/            vanilla TS: store/state, pure circuit layout, SVG renderer + pan/zoom controller,
+                 gate palette, inspector, results panel, JSON/QASM dialog
+  io/            program formats v1/v2, compressed share links, callback API, localStorage, QASM import/export
+  main.ts
+sample-api-user/ demo callback receiver
+```
+
+### Phases & next steps
+
+0. **Spikes & baseline**
+   - Verify Bun end-to-end: worker bundling (`new Worker(new URL('./worker.ts', import.meta.url))`), dev server,
+     `bun build`; fallback is Bun for tooling + Vite for dev/build.
+   - Generate golden fixtures from the current engine (all gates, Bell pair, teleportation, random circuits)
+     so the rewrite can be verified for parity before Angular is removed.
+   - Lock the MVP parity checklist: 14 gates, JSON import/export, validation, simulate/progress/cancel,
+     quick result, complement, share links, callback API, localStorage consent.
+1. **Core engine rewrite**
+   - Typed-array complex state/matrices, pure simulation loop, validation, result aggregation.
+   - Port `lib/*.spec.ts` to `bun test`; add parity tests against golden fixtures; document qubit-bit convention.
+2. **App shell + circuit diagram**
+   - Explicit store + undo/redo (snapshot or command stack); pure layout scheduling (time slots from qubit
+     dependencies, multi-qubit spans) with testable geometry output.
+   - SVG renderer (wires, gates, controls/targets/connectors), pan/zoom (wheel around cursor, drag, pinch,
+     fit/reset), palette drag/drop, select/edit/delete/reorder, JSON import/export modal.
+3. **Simulation UX + compatibility**
+   - Worker wiring, progress/cancel, result/probability view, quick result on the circuit.
+   - Legacy URL hash parsing + compressed share links; callback API with v2 `probability`;
+     guard invalid operations and surface qubit-limit errors in the UI.
+4. **Extras & polish**
+   - Parameterized rotation gates, QASM import/export, step-through/playback, probability bars/amplitudes/
+     Bloch spheres, shots/measurement, result export; keyboard/touch accessibility, optional PWA.
+5. **Decommission legacy**
+   - Remove Angular/Node configs and deps; switch CI to Bun (`oven-sh/setup-bun@v2`,
+     `bun install --frozen-lockfile`, typecheck, `bun test`, `bun run build`, deploy);
+     update README/AGENTS and delete `package-lock.json`/old tooling.
+
+### Open decisions (resolve during spikes)
+
+- Bun-only bundler/dev server vs Bun + Vite.
+- SVG first (recommended) vs Canvas renderer; revisit only if gate counts demand it.
+- Lint/format: Biome vs ESLint/Prettier; DOM tests: happy-dom + Playwright.
+- Exact v2 program format (explicit qubit count, parameters, metadata) and QASM scope.
+- API versioning window for `propability` → `probability` and URL/callback compatibility guarantees.
+- Default max qubits/warning policy and performance target (e.g. comfortable ~20 qubits in typed arrays).
+
+### Success criteria
+
+- Static build hosted on GitHub Pages with no Angular/Node runtime tooling left in the repo.
+- Engine parity with current behavior within tolerance; `bun test` green; Playwright covers pan/zoom,
+  gate add/edit/delete, simulation run, and share link.
+- Circuit diagram usable with mouse, touch, and keyboard; validation/progress/cancel/errors visible.
+- Hot simulation loop allocates no per-amplitude objects; qubit limits consistent between UI and worker.
+- Legacy programs/links/API remain accepted or have a documented migration path.
+
+## Current implementation (pre-rework — parity reference)
+
+> The sections below describe the existing Angular app being replaced. Keep its behavior and invariants in
+> mind for parity and compatibility until the rewrite lands.
+
+### Stack & layout
 
 - Angular 20, NgModule-based (`AppModule`), components are `standalone: false` (standalone/inject migration pending).
 - TypeScript 5.8 strict + `strictTemplates`; RxJS 7; zone.js; `@angular/cdk` only for `Clipboard`.
@@ -36,7 +119,9 @@ src/app/
 sample-api-user/index.js        Demo callback receiver for the URL API
 ```
 
-## Commands
+### Commands (current Angular app)
+
+These apply until the rewrite switches scripts/CI to Bun (see phases above).
 
 | Goal | Command |
 | --- | --- |
@@ -50,7 +135,7 @@ sample-api-user/index.js        Demo callback receiver for the URL API
 Do not run `npm run d` unless the user explicitly wants a commit + push. `npm run e2e` is legacy Protractor
 and not exercised by CI.
 
-## Data flow & invariants
+### Data flow & invariants
 
 - **Operations are the source of truth.** `OperationsService` exposes its live internal array through
   `operations`; several components mutate it in place (`OperationComponent.close`, `View2dComponent.addQubitBefore`
@@ -79,7 +164,7 @@ and not exercised by CI.
 - **Public JSON field `Result.propability`** is a typo baked into the results/callback API. Do not rename without
   a backward-compatible migration.
 
-## Adding or changing a gate
+### Adding or changing a gate
 
 1. Add the name to the `GateName` union in `src/app/domain.ts`.
 2. Add its matrix to `src/app/lib/gates.ts` (row-major, square, size `2^colspan`); `G` derives `colspan`.
@@ -87,7 +172,7 @@ and not exercised by CI.
    registered gates — no per-gate test needed unless testing gate-specific behavior.
 4. Update user-facing gate lists/docs (`README.md`, app help text) if the gate set changes.
 
-## Testing conventions
+### Testing conventions
 
 - `setup-jest.ts` calls `setupZoneTestEnv()` from `jest-preset-angular/setup-env/zone`; do not reintroduce the
   deprecated `jest-preset-angular/setup-jest` import.
@@ -99,7 +184,7 @@ and not exercised by CI.
 - Core math is well unit-tested; component specs mostly assert creation; there is no `AppComponent` spec and no
   worker test (extract worker logic into `lib/` to make it testable).
 
-## Lint / tooling notes
+### Lint / tooling notes
 
 - ESLint config is `.eslintrc.json` (`@angular-eslint/recommended` + `@typescript-eslint`). Angular 20's
   `prefer-standalone` and `prefer-inject` are set to **warn** (20 warnings, 0 errors) until the rework; other
@@ -111,19 +196,15 @@ and not exercised by CI.
   `gateChange`); templates use Angular control flow (`@if`, `@for` with `track`).
 - Keep simulation math in `src/app/lib/` and framework-free so it runs inside the Web Worker.
 
-## Rework backlog (known debt, rough priority)
+### Legacy debt to resolve or remove during the rewrite
 
-1. Migrate to standalone components + `bootstrapApplication` and `inject()` (clears lint warnings); update
-   component specs to `imports`.
-2. Split `AppComponent` (consent, JSON parsing, simulation/worker lifecycle, results UI) into services/components;
-   add an `AppComponent` smoke test.
-3. Encapsulate `OperationsService` mutations (currently the live array is mutated by views); prefer immutable
-   operations and explicit commands (`add/move/remove/setQubit`).
-4. Guard `simulate()` against invalid operations (disable button / surface errors); surface the `>32`-qubit
-   worker abort to the UI instead of leaving the run stuck as "in progress".
-5. Rename `propability` → `probability` with a compatibility plan for the URL callback API.
-6. Extract the worker loop into a pure `lib/` function and test it directly; expand component tests beyond
-   creation checks.
-7. Remove dead tooling/deps (`tslint`, `codelyzer`, decide on Protractor e2e vs. Playwright; then maybe `ts-node`)
-   and unused helpers (e.g. `C.new()`).
-8. Unify `maxQubitsQuantity` (`environment.ts` vs. `environment.prod.ts` vs. hard-coded 32 in the worker).
+- `AppComponent.simulate()` accepts invalid operations; the worker assumes valid gates (`gates[i]!`). Guard
+  before simulating in the new UI.
+- Worker aborts silently when `qubitsQuantity > 32` (logs only, posts no result, UI stays "in progress");
+  surface errors as a proper UI state.
+- `OperationsService` exposes a live mutable array mutated by views; replace with an immutable store + commands.
+- `Result.propability` typo is part of the legacy API; migrate deliberately (see open decisions).
+- `environment.maxQubitsQuantity` (dev 20 / prod 32) diverges from the worker's hard-coded 32; unify.
+- Dead/legacy tooling and deps: tslint/codelyzer, Protractor/e2e, ts-node, unused helpers (e.g. `C.new()`);
+  there is no `AppComponent` spec and no worker test.
+- Duplicated/noisy UI: 1D/2D views and repeated Simulate/Complement buttons — replaced by the new circuit UI.
