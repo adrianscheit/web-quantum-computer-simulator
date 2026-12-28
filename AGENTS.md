@@ -89,8 +89,10 @@ scripts/build.ts   Bun.build app HTML + separate simulation.worker.js into dist/
   another gate in the same column. Click/drop placement uses `pointToColumn`/`pointToQubit` and inserts before
   the first gate scheduled in a later column; points left of `GEOMETRY.left` map to column `-1` so placing at
   the beginning of a wire inserts before all existing gates. Multi-qubit gate placement takes one click per
-  argument in click order (no auto-contiguous assignment); while armed, previews render the reflowed candidate
-  layout with the ghost in its slot so it displays between existing gates instead of on top of one.
+  argument in click order (no auto-contiguous assignment); while armed, the circuit is rendered in its
+  committed layout and the ghost is drawn on the column boundary just before the next gate (or after all
+  gates) via `previewBoundaryColumn`/`boundaryCenterX`, so previews never reflow existing gates. The
+  reflow happens once when the operation is committed.
 - **Security decision:** the legacy URL auto-simulation and callback API are **removed**. Never reintroduce
   auto-running a hash program or making outbound requests. Share links `#p=` only load into the editor and the
   hash is cleared with `history.replaceState`. Persistence is opt-in via the menu checkbox; unchecking clears
@@ -98,12 +100,14 @@ scripts/build.ts   Bun.build app HTML + separate simulation.worker.js into dist/
 - **Rendering/UI:** SVG world group is transformed by `PanZoom`; `renderCircuit` replaces only world children
   and preserves the transform. Gate groups carry `data-op-index` for click selection. The top bar has a
   `<select id="gate-select">` (no side palette); choosing a gate sets `activeGate`, and while armed a hover
-  pointermove renders a snapped placement ghost (`.gate.ghost.placement`) in the reflowed candidate layout at
-  the click target (partial argument selections render as partial gate symbols). Hovering an existing gate
+  pointermove renders a snapped placement ghost (`.gate.ghost.placement`) on the column boundary just before
+  the next gate it would be inserted before, while existing gates stay at their committed positions (partial
+  argument selections render as partial gate symbols). Hovering an existing gate
   hides it; background pointerup without drag triggers placing the next argument when active. Existing gates
   are dragged via pointer events on the gate (`handleGatePointerDown` + window pointermove/up listeners) and
-  relocated in one undo step with `ProgramStore.relocateOperation`; a ghost gate previews the snapped target
-  in the reflowed candidate layout. For a multi-qubit gate, a vertical-only drag (no left/right column change)
+  relocated in one undo step with `ProgramStore.relocateOperation`; a ghost gate previews the insertion
+  boundary between columns without reflowing the rest of the circuit (the original stays dimmed as
+  `.dragging`). For a multi-qubit gate, a vertical-only drag (no left/right column change)
   rewires only the grabbed connection (nearest argument row at drag start) to the pointer row; dropping it on a
   row already used by another argument of the same gate swaps those two connections instead of collapsing. A
   vertical-only drag keeps the gate's operation index (same time slot) and previews in place; moving left/right

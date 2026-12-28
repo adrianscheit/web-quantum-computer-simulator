@@ -119,12 +119,23 @@ export const insertionIndexForColumn = (layout: CircuitLayout, column: number): 
     return found ? found.opIndex : layout.gates.length;
 };
 
-export interface MoveTarget {
-    targetIndex: number;
-    ghost: LayoutGate;
-    /** Candidate layout including the relocated gate at `targetIndex`. */
-    layout: CircuitLayout;
-}
+/**
+ * Column boundary where an unreflowed preview ghost is centered: just before the next gate after
+ * `insertIndex`, or after all gates. When a dragged gate is excluded (`excludeIndex`), indexes
+ * after it are shifted by one so the boundary lines up with the insertion in the remaining list.
+ */
+export const previewBoundaryColumn = (
+    layout: CircuitLayout,
+    insertIndex: number,
+    excludeIndex?: number,
+): number => {
+    const start = excludeIndex !== undefined && insertIndex >= excludeIndex ? insertIndex + 1 : insertIndex;
+    return layout.gates[start]?.column ?? layout.columns;
+};
+
+/** Horizontal center for a preview gate drawn on the boundary just before `column`. */
+export const boundaryCenterX = (column: number): number =>
+    Math.max(GEOMETRY.left + GEOMETRY.gateSize / 2, GEOMETRY.left + column * GEOMETRY.columnWidth);
 
 /**
  * Choose where to insert `targetOperation` (removed from `fromIndex`) so the reflowed layout
@@ -136,12 +147,10 @@ export const findMoveTarget = (
     fromIndex: number,
     targetOperation: Operation,
     targetColumn: number,
-): MoveTarget => {
+): number => {
     const remaining = operations.filter((_, index) => index !== fromIndex);
     let bestIndex = Math.min(fromIndex, remaining.length);
     let bestDiff = Number.POSITIVE_INFINITY;
-    let bestGhost: LayoutGate | undefined;
-    let bestLayout: CircuitLayout | undefined;
     for (let candidateIndex = 0; candidateIndex <= remaining.length; ++candidateIndex) {
         const candidate = [...remaining];
         candidate.splice(candidateIndex, 0, targetOperation);
@@ -155,21 +164,7 @@ export const findMoveTarget = (
         if (diff < bestDiff || (diff === bestDiff && closerToOriginal)) {
             bestDiff = diff;
             bestIndex = candidateIndex;
-            bestGhost = candidateGate;
-            bestLayout = layout;
         }
     }
-    if (!bestGhost || !bestLayout) {
-        const candidate = [...remaining];
-        candidate.splice(bestIndex, 0, targetOperation);
-        bestLayout = computeLayout(candidate, qubits);
-        bestGhost = bestLayout.gates[bestIndex] ?? {
-            opIndex: bestIndex,
-            column: targetColumn,
-            operation: targetOperation,
-            gate: gatesMap.get(targetOperation.gn),
-            error: undefined,
-        };
-    }
-    return { targetIndex: bestIndex, ghost: bestGhost, layout: bestLayout };
+    return bestIndex;
 };

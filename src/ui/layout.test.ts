@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import type { Operation } from '../core/domain.ts';
 import {
     GEOMETRY,
+    boundaryCenterX,
     columnCenterX,
     computeLayout,
     findMoveTarget,
@@ -9,6 +10,7 @@ import {
     isValidDropPoint,
     pointToColumn,
     pointToQubit,
+    previewBoundaryColumn,
     qubitY,
 } from './layout.ts';
 
@@ -106,17 +108,29 @@ describe('circuit layout', () => {
             { gn: 'H', qi: [0] },
             { gn: 'X', qi: [0] },
         ];
-        const target = findMoveTarget(operations, 1, 1, { gn: 'X', qi: [0] }, 0);
-        expect(target.targetIndex).toBe(0);
-        expect(target.ghost.column).toBe(0);
-        expect(target.layout.gates.map((gate) => gate.operation.gn)).toEqual(['X', 'H']);
+        expect(findMoveTarget(operations, 1, 1, { gn: 'X', qi: [0] }, 0)).toBe(0);
 
         // Ties prefer keeping the gate closer to its original index.
         const disjoint: Operation[] = [
             { gn: 'H', qi: [0] },
             { gn: 'X', qi: [1] },
         ];
-        const tied = findMoveTarget(disjoint, 2, 0, { gn: 'H', qi: [0] }, 0);
-        expect(tied.targetIndex).toBe(0);
+        expect(findMoveTarget(disjoint, 2, 0, { gn: 'H', qi: [0] }, 0)).toBe(0);
+    });
+
+    it('places an unreflowed preview ghost on the boundary before the next gate', () => {
+        const layout = computeLayout([
+            { gn: 'H', qi: [0] },
+            { gn: 'X', qi: [0] },
+        ], 1);
+        expect(previewBoundaryColumn(layout, 0)).toBe(0);
+        expect(previewBoundaryColumn(layout, 1)).toBe(1);
+        expect(previewBoundaryColumn(layout, 2)).toBe(layout.columns);
+        // Moving the second gate: its own column is excluded, so index 1 lands after the first.
+        expect(previewBoundaryColumn(layout, 1, 1)).toBe(layout.columns);
+        expect(previewBoundaryColumn(layout, 0, 1)).toBe(0);
+        expect(boundaryCenterX(1)).toBe(GEOMETRY.left + GEOMETRY.columnWidth);
+        // Never draws left of the wire start.
+        expect(boundaryCenterX(0)).toBe(GEOMETRY.left + GEOMETRY.gateSize / 2);
     });
 });

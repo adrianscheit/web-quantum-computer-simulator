@@ -10,9 +10,11 @@ export interface DragPreview {
     remove?: boolean;
 }
 
-/** A gate in the rendered (preview) layout that should be drawn as a non-interactive ghost. */
+/** A preview gate drawn on top of the layout without reflowing it. */
 export interface GhostPreview {
-    index: number;
+    gate: LayoutGate;
+    /** Horizontal center; defaults to the gate's scheduled column center. */
+    x?: number;
     placement?: boolean;
 }
 
@@ -30,6 +32,8 @@ export interface GateRenderState {
     removing?: boolean;
     ghost?: boolean;
     placement?: boolean;
+    /** Horizontal center override (used to draw a preview gate between columns). */
+    x?: number;
 }
 
 const svgEl = <K extends keyof SVGElementTagNameMap>(
@@ -191,7 +195,7 @@ const renderGate = (
     const { operation, gate, error, column, opIndex } = layoutGate;
     const selected = state.selected === true;
     const ghost = state.ghost === true;
-    const cx = columnCenterX(column);
+    const cx = state.x ?? columnCenterX(column);
     const rows = operation.qi.map((qi) => (Number.isInteger(qi) && qi >= 0 && qi < qubits ? qi : 0));
     const displayRows = rows.length > 0 ? rows : [0];
     const ys = displayRows.map(qubitY);
@@ -300,17 +304,18 @@ export const renderCircuit = (
     }
 
     for (const gate of layout.gates) {
-        if (options.ghost && gate.opIndex === options.ghost.index) {
-            renderGate(world, gate, layout.qubits, {
-                ghost: true,
-                placement: options.ghost.placement === true,
-            });
-            continue;
-        }
         renderGate(world, gate, layout.qubits, {
             selected: gate.opIndex === options.selectedIndex,
             dragging: gate.opIndex === options.drag?.fromIndex,
             removing: gate.opIndex === options.drag?.fromIndex && options.drag?.remove === true,
+        });
+    }
+
+    if (options.ghost) {
+        renderGate(world, options.ghost.gate, layout.qubits, {
+            ghost: true,
+            placement: options.ghost.placement === true,
+            x: options.ghost.x,
         });
     }
 };

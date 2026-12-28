@@ -185,7 +185,7 @@ describe('App DOM smoke tests', () => {
         expect(inspector.hidden).toBe(true);
     });
 
-    it('shows a placement preview in its reflowed slot between existing gates instead of over one', () => {
+    it('shows a placement preview between existing gates without reflowing them', () => {
         document.body.innerHTML = '<div id="app"></div>';
         const root = document.getElementById('app')!;
         new App(root);
@@ -212,9 +212,18 @@ describe('App DOM smoke tests', () => {
         expect(ghost.getAttribute('data-gate')).toBe('X');
         const centerX = (gate: Element): number =>
             Number(gate.querySelector('rect')?.getAttribute('x')) + GEOMETRY.gateSize / 2;
-        expect(centerX(ghost)).toBe(columnCenterX(1));
+        // Preview ghost sits on the boundary between the two columns.
+        expect(centerX(ghost)).toBe(GEOMETRY.left + GEOMETRY.columnWidth);
+        // Existing gates keep their committed positions while hovering.
         const existingCenters = [...document.querySelectorAll('#world .gate:not(.ghost)')].map(centerX);
-        expect(existingCenters).toEqual([columnCenterX(0), columnCenterX(2)]);
+        expect(existingCenters).toEqual([columnCenterX(0), columnCenterX(1)]);
+
+        // Committing the placement reflows the circuit at the insertion point.
+        clickPointer(svg, columnCenterX(0), qubitY(0));
+        const committed = [...document.querySelectorAll('#world .gate:not(.ghost)')].map(centerX);
+        expect(committed).toEqual([columnCenterX(0), columnCenterX(1), columnCenterX(2)]);
+        expect([...document.querySelectorAll('#world .gate')].map((gate) => gate.getAttribute('data-gate')))
+            .toEqual(['H', 'X', 'H']);
     });
 
     it('removes a dragged gate when dropped outside any valid place and can undo it', () => {

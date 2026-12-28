@@ -9,11 +9,11 @@ import { runSimulation, type SimulationHandle } from '../worker/client.ts';
 import { sameOperation, rewriteDraggedOperation } from './edit.ts';
 import { helpHtml } from './help.ts';
 import {
-    GEOMETRY, computeLayout, findMoveTarget, insertionIndexForColumn, isValidDropPoint, pointToColumn, pointToQubit, qubitY,
-    type CircuitLayout, type LayoutGate,
+    GEOMETRY, boundaryCenterX, columnCenterX, computeLayout, findMoveTarget, insertionIndexForColumn, isValidDropPoint,
+    previewBoundaryColumn, pointToColumn, pointToQubit, qubitY, type CircuitLayout, type LayoutGate,
 } from './layout.ts';
 import { PanZoom } from './panzoom.ts';
-import { renderCircuit } from './render.ts';
+import { renderCircuit, type GhostPreview } from './render.ts';
 import { ProgramStore, type ProgramState } from './store.ts';
 import { APP_TEMPLATE, escapeHtml, qubitRoleLabel } from './template.ts';
 
@@ -38,9 +38,9 @@ interface SimulationState {
 interface GateDragPreview {
     targetIndex: number;
     operation: Operation;
+    /** Ghost drawn between columns without reflowing the circuit. */
     ghost?: LayoutGate;
-    /** Candidate layout including the relocated gate at `targetIndex`. */
-    layout?: CircuitLayout;
+    x?: number;
     remove?: boolean;
 }
 
@@ -64,9 +64,8 @@ interface GateDragState {
 interface PlacementPreview {
     ghost: LayoutGate;
     qubits: number;
-    /** Candidate layout including the preview gate at `insertIndex`. */
-    layout: CircuitLayout;
     insertIndex: number;
+    x: number;
 }
 
 interface PlacementPlan {
@@ -74,8 +73,8 @@ interface PlacementPlan {
     qubits: number;
     insertIndex: number;
     operation: Operation;
-    layout: CircuitLayout;
     ghost: LayoutGate;
+    x: number;
 }
 
 type PlacementAttempt = PlacementPlan | { ok: false; error: string } | undefined;
@@ -93,7 +92,7 @@ const errorMessage = (error: unknown): string => (error instanceof Error ? error
 const samePreview = (a: GateDragPreview, b: GateDragPreview): boolean =>
     a.targetIndex === b.targetIndex
     && a.remove === b.remove
-    && a.ghost?.column === b.ghost?.column
+    && a.x === b.x
     && sameOperation(a.operation, b.operation);
 
 const formatProbability = (probability: number): string => {
@@ -239,29 +238,26 @@ export class App {
         this.layout = baseLayout;
         const placement = this.activeGate ? this.placementPreview : undefined;
         const dragPreview = this.gateDrag?.preview;
+        let ghost: GhostPreview | undefined;
         if (placement) {
-            const selectedIndex = this.selectedIndex === undefined
-                ? undefined
-                : this.selectedIndex >= placement.insertIndex
-                    ? this.selectedIndex + 1
-                    : this.selectedIndex;
-            renderCircuit(this.world, placement.layout, {
-                selectedIndex,
-                ghost: { index: placement.insertIndex, placement: true },
-                baseQubits: state.qubits,
-            });
-        } else if (dragPreview && !dragPreview.remove && dragPreview.layout) {
-            renderCircuit(this.world, dragPreview.layout, {
-                ghost: { index: dragPreview.targetIndex, placement: false },
-            });
-        } else {
-            renderCircuit(this.world, baseLayout, {
-                selectedIndex: this.selectedIndex,
-                drag: dragPreview
-                    ? { fromIndex: this.gateDrag?.fromIndex ?? dragPreview.targetIndex, remove: dragPreview.remove }
-                    : undefined,
-            });
+            ghost = { gate: placement.ghost, x: placement.x, placement: true };
+        } else if (dragPreview && !dragPreview.remove && dragPreview.ghost) {
+            ghost = { gate: dragPreview.ghost, x: dragPreview.x };
         }
+        // A placement can grow the qubit count; extra rows are drawn as dashed preview wires
+        // without reflowing any existing gate.
+        const previewQubits = placement ? Math.max(state.qubits, placement.qubits) : state.qubits;
+        const displayLayout = previewQubits === state.qubits
+            ? baseLayout
+            : computeLayout(state.operations, previewQubits);
+        renderCircuit(this.world, displayLayout, {
+            selectedIndex: this.selectedIndex,
+            drag: dragPreview
+                ? { fromIndex: this.gateDrag?.fromIndex ?? dragPreview.targetIndex, remove: dragPreview.remove }
+                : undefined,
+            ghost,
+            baseQubits: state.qubits,
+        });
         this.renderToolbar(state);
         this.renderGatePicker();
         this.updateHint();
@@ -706,13 +702,13 @@ export class App {
         const next: PlacementPreview = {
             ghost: plan.ghost,
             qubits: plan.qubits,
-            layout: plan.layout,
             insertIndex: plan.insertIndex,
+            x: plan.x,
         };
         const changed = !previous
             || previous.qubits !== next.qubits
             || previous.insertIndex !== next.insertIndex
-            || previous.ghost.column !== next.ghost.column
+            || previous.x !== next.x
             || !sameOperation(previous.ghost.operation, next.ghost.operation);
         if (!changed) {
             return;
@@ -752,17 +748,15 @@ export class App {
         const column = pointToColumn(worldX);
         const insertIndex = insertionIndexForColumn(layout, column);
         const operation: Operation = { gn: gate.name, qi: [...qi] };
-        const candidate = [...state.operations.slice(0, insertIndex), operation, ...state.operations.slice(insertIndex)];
-        const candidateLayout = computeLayout(candidate, qubits);
-        const candidateGate = candidateLayout.gates[insertIndex];
-        const ghost: LayoutGate = candidateGate ?? {
+        const boundaryColumn = previewBoundaryColumn(layout, insertIndex);
+        const ghost: LayoutGate = {
             opIndex: insertIndex,
-            column,
+            column: boundaryColumn,
             operation,
             gate,
             error: undefined,
         };
-        return { ok: true, qubits, insertIndex, operation, layout: candidateLayout, ghost };
+        return { ok: true, qubits, insertIndex, operation, ghost, x: boundaryCenterX(boundaryColumn) };
     }
 
     private placeGateAt(gateName: GateName, worldX: number, worldY: number, qi: number[]): void {
@@ -886,24 +880,37 @@ export class App {
                 verticalOnly,
                 argumentIndex: drag.dragArgIndex,
             });
+            const gate = gatesMap.get(operation.gn);
             if (verticalOnly) {
                 // Staying in the same time slot: rewire/swap in place, never reorder.
-                const candidate = [...state.operations];
-                candidate[drag.fromIndex] = operation;
-                const candidateLayout = computeLayout(candidate, qubits);
+                const baseGate = layout.gates[drag.fromIndex];
+                const column = baseGate?.column ?? 0;
                 preview = {
                     targetIndex: drag.fromIndex,
                     operation,
-                    ghost: candidateLayout.gates[drag.fromIndex],
-                    layout: candidateLayout,
+                    ghost: {
+                        opIndex: drag.fromIndex,
+                        column,
+                        operation,
+                        gate,
+                        error: undefined,
+                    },
+                    x: baseGate ? columnCenterX(baseGate.column) : undefined,
                 };
             } else {
-                const target = findMoveTarget(state.operations, qubits, drag.fromIndex, operation, targetColumn);
+                const targetIndex = findMoveTarget(state.operations, qubits, drag.fromIndex, operation, targetColumn);
+                const boundaryColumn = previewBoundaryColumn(layout, targetIndex, drag.fromIndex);
                 preview = {
-                    targetIndex: target.targetIndex,
+                    targetIndex,
                     operation,
-                    ghost: target.ghost,
-                    layout: target.layout,
+                    ghost: {
+                        opIndex: targetIndex,
+                        column: boundaryColumn,
+                        operation,
+                        gate,
+                        error: undefined,
+                    },
+                    x: boundaryCenterX(boundaryColumn),
                 };
             }
         }
