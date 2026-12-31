@@ -1,4 +1,4 @@
-import type { Operation } from '../core/domain.ts';
+import { cloneOperation, type Operation } from '../core/domain.ts';
 
 export interface DragRewrite {
     original: Operation;
@@ -15,6 +15,7 @@ export interface DragRewrite {
 
 export const sameOperation = (a: Operation, b: Operation): boolean =>
     a.gn === b.gn
+    && a.text === b.text
     && a.qi.length === b.qi.length
     && a.qi.every((value, index) => value === b.qi[index]);
 
@@ -43,7 +44,9 @@ export const shiftOperation = (operation: Operation, delta: number, qubits: numb
         const max = Math.max(...operation.qi);
         shift = Math.min(Math.max(shift, -min), Math.max(0, qubits - 1 - max));
     }
-    return { gn: operation.gn, qi: operation.qi.map((value) => value + shift) };
+    const next = cloneOperation(operation);
+    next.qi = operation.qi.map((value) => value + shift);
+    return next;
 };
 
 /**
@@ -54,7 +57,9 @@ export const shiftOperation = (operation: Operation, delta: number, qubits: numb
 export const rewriteDraggedOperation = (rewrite: DragRewrite): Operation => {
     const { original, targetRow, startRow, qubits, verticalOnly, argumentIndex } = rewrite;
     if (verticalOnly && original.qi.length > 1 && argumentIndex !== undefined) {
-        return { gn: original.gn, qi: rewireConnection(original.qi, argumentIndex, targetRow) };
+        const next = cloneOperation(original);
+        next.qi = rewireConnection(original.qi, argumentIndex, targetRow);
+        return next;
     }
     return shiftOperation(original, targetRow - startRow, qubits);
 };

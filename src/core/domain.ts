@@ -3,6 +3,7 @@ export const GATE_NAMES = [
     'X', 'Y', 'Z', 'H', 'SP', 'T', '√X',
     'CX', 'CY', 'CZ', 'SWAP', '√SWAP',
     'CCX', 'CSWAP',
+    'COMMENT', 'COMMENT_ALL',
 ] as const;
 
 /** String limited to implemented gate names. */
@@ -12,7 +13,18 @@ export type GateName = (typeof GATE_NAMES)[number];
 export interface Operation {
     gn: GateName;
     qi: number[];
+    /** Note text for comment gates; ignored by the simulator. */
+    text?: string;
 }
+
+/** Shallow-copy an operation, preserving optional comment text. */
+export const cloneOperation = (operation: Operation): Operation => {
+    const clone: Operation = { gn: operation.gn, qi: [...operation.qi] };
+    if (operation.text !== undefined) {
+        clone.text = operation.text;
+    }
+    return clone;
+};
 
 /** One possible measurement outcome. */
 export interface Result {

@@ -22,6 +22,10 @@ export const qubitRoleLabel = (gateName: GateName | undefined, index: number): s
         case 'SWAP':
         case '√SWAP':
             return index === 0 ? 'Swap A' : 'Swap B';
+        case 'COMMENT':
+            return 'Qubit';
+        case 'COMMENT_ALL':
+            return 'All qubits';
         default:
             return 'Qubit';
     }

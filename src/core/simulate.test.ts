@@ -129,6 +129,30 @@ describe('simulate', () => {
         }
     });
 
+    it('filters comment gates out so they never affect the state or result metadata', () => {
+        const operations: Operation[] = [
+            { gn: 'COMMENT_ALL', qi: [], text: 'Explain the circuit' },
+            { gn: 'H', qi: [0] },
+            { gn: 'COMMENT', qi: [0], text: 'H makes |+>' },
+            { gn: 'CX', qi: [0, 1] },
+            { gn: 'COMMENT_ALL', qi: [], text: 'Done' },
+        ];
+        const output = simulate({ operations, qubitsQuantity: 2 });
+        expect(output.operationsQuantity).toBe(2);
+        expect(output.simulatedOperations).toBe(2);
+        expect(output.results.length).toBe(2);
+        for (const result of output.results) {
+            expect(result.probability).toBeCloseTo(0.5, 6);
+        }
+        // A comment alone on a qubit must not make the simulator treat that qubit as used.
+        const commentedOnly = simulate({
+            operations: [{ gn: 'COMMENT', qi: [4], text: 'note' }],
+            qubitsQuantity: 5,
+        });
+        expect(commentedOnly.operationsQuantity).toBe(0);
+        expect(commentedOnly.results).toEqual([{ probability: 1, values: [false, false, false, false, false] }]);
+    });
+
     it('reports outcomes hidden by the low-probability threshold', () => {
         const operations: Operation[] = Array.from({ length: 11 }, (_, qubit) => ({ gn: 'H' as const, qi: [qubit] }));
         const output = simulate({ operations, qubitsQuantity: 11 });

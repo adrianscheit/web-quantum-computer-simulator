@@ -60,7 +60,9 @@ const clearCircuit = async (page: Page): Promise<void> => {
 };
 
 test('loads and simulates the Bell example by default', async ({ page }) => {
-    await expect(page.locator('#world .gate')).toHaveCount(2);
+    await expect(page.locator('#world .gate')).toHaveCount(4);
+    await expect(page.locator('#world .gate[data-gate="COMMENT_ALL"]')).toHaveCount(1);
+    await expect(page.locator('#world .gate[data-gate="COMMENT"]')).toHaveCount(1);
     await expect(page.locator('#world .gate[data-gate="H"]')).toHaveCount(1);
     await expect(page.locator('#world .gate[data-gate="CX"]')).toHaveCount(1);
     const results = page.locator('#results');
@@ -114,11 +116,11 @@ test('gate selector in top bar places gates and simulation runs in the worker', 
     page.on('pageerror', (error) => errors.push(error.message));
 
     await expect(page.locator('#gate-select')).toBeVisible();
-    await expect(page.locator('#gate-select option')).toHaveCount(15);
+    await expect(page.locator('#gate-select option')).toHaveCount(17);
 
     await page.locator('#btn-menu').click();
     await page.locator('[data-example="bell"]').click();
-    await expect(page.locator('#world .gate')).toHaveCount(2);
+    await expect(page.locator('#world .gate')).toHaveCount(4);
 
     await expect(page.locator('#btn-simulate')).toBeVisible();
     await page.locator('#btn-simulate').click();
@@ -167,7 +169,7 @@ test('gates can be placed and dragged to another qubit and time slot', async ({ 
 test('save downloads the program as JSON and open loads it back', async ({ page }) => {
     await page.locator('#btn-menu').click();
     await page.locator('[data-example="bell"]').click();
-    await expect(page.locator('#world .gate')).toHaveCount(2);
+    await expect(page.locator('#world .gate')).toHaveCount(4);
 
     const downloadPromise = page.waitForEvent('download');
     await page.locator('#btn-save').click();
@@ -181,7 +183,7 @@ test('save downloads the program as JSON and open loads it back', async ({ page 
     await expect(page.locator('#world .gate')).toHaveCount(0);
 
     await page.locator('#file-open').setInputFiles(path!);
-    await expect(page.locator('#world .gate')).toHaveCount(2);
+    await expect(page.locator('#world .gate')).toHaveCount(4);
 });
 
 test('hover previews click placement and dropping a dragged gate outside removes it', async ({ page }) => {

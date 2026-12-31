@@ -1,4 +1,4 @@
-import type { Operation, Result } from '../core/domain.ts';
+import { cloneOperation, type Operation, type Result } from '../core/domain.ts';
 import type { WorkerResponse } from './protocol.ts';
 
 export interface SimulationHandlers {
@@ -66,7 +66,7 @@ export const runSimulation = (
     worker.postMessage({
         type: 'start',
         id,
-        operations: operations.map((operation) => ({ gn: operation.gn, qi: [...operation.qi] })),
+        operations: operations.map(cloneOperation),
         qubitsQuantity,
     });
     return {

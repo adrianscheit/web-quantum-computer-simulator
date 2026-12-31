@@ -129,6 +129,113 @@ const addText = (
     parent.append(text);
 };
 
+/** Yellow sticky-note styling shared by both comment gate types. */
+const COMMENT_FILL = '#fef08a';
+const COMMENT_TEXT_FILL = '#713f12';
+const COMMENT_WIDTH = 66;
+
+/** Greedy word wrap with hard-splitting of long words and an ellipsis when lines overflow. */
+const wrapCommentLines = (text: string, maxChars: number, maxLines: number): string[] => {
+    const normalized = text.replace(/\s+/gu, ' ').trim();
+    if (!normalized || maxChars < 1 || maxLines < 1) {
+        return [];
+    }
+    const words: string[] = [];
+    for (const word of normalized.split(' ')) {
+        if (word.length <= maxChars) {
+            words.push(word);
+            continue;
+        }
+        for (let start = 0; start < word.length; start += maxChars) {
+            words.push(word.slice(start, start + maxChars));
+        }
+    }
+    const lines: string[] = [];
+    let current = '';
+    for (const word of words) {
+        if (!current) {
+            current = word;
+        } else if (current.length + 1 + word.length <= maxChars) {
+            current += ` ${word}`;
+        } else {
+            lines.push(current);
+            current = word;
+        }
+    }
+    if (current) {
+        lines.push(current);
+    }
+    if (lines.length > maxLines) {
+        const kept = lines.slice(0, maxLines);
+        const last = kept[maxLines - 1];
+        kept[maxLines - 1] = last.length >= maxChars ? `${last.slice(0, maxChars - 1)}…` : `${last}…`;
+        return kept;
+    }
+    return lines;
+};
+
+/**
+ * Draw a comment gate as a yellow sticky note. One-qubit comments look like a gate box on that
+ * wire; all-qubit comments are a tall rectangle spanning every wire with text rotated 90 degrees.
+ */
+const renderCommentShape = (
+    group: SVGGElement,
+    gate: Gate,
+    operation: LayoutGate['operation'],
+    cx: number,
+    rows: number[],
+    qubits: number,
+    stroke: string,
+    strokeWidth: number,
+): void => {
+    const text = operation.text ?? '';
+    const outline = Math.max(strokeWidth, 1.5);
+    if (gate.allQubits) {
+        const top = qubitY(0) - GEOMETRY.gateSize / 2;
+        const bottom = qubitY(Math.max(qubits - 1, 0)) + GEOMETRY.gateSize / 2;
+        const height = bottom - top;
+        group.append(svgEl('rect', {
+            x: cx - COMMENT_WIDTH / 2, y: top, width: COMMENT_WIDTH, height, rx: 10,
+            fill: COMMENT_FILL, stroke, 'stroke-width': outline,
+        }));
+        const fontSize = 10;
+        const lineHeight = 12;
+        const maxChars = Math.max(4, Math.floor((height - 20) / 6));
+        const lines = wrapCommentLines(text, maxChars, 4);
+        const centerY = (top + bottom) / 2;
+        lines.forEach((line, index) => {
+            const offset = (index - (lines.length - 1) / 2) * lineHeight;
+            const x = cx + offset;
+            const element = svgEl('text', {
+                x, y: centerY,
+                transform: `rotate(-90 ${x} ${centerY})`,
+                'text-anchor': 'middle', 'dominant-baseline': 'middle',
+                'font-size': fontSize, 'font-weight': 600,
+                fill: COMMENT_TEXT_FILL, 'pointer-events': 'none',
+            });
+            element.textContent = line;
+            group.append(element);
+        });
+        return;
+    }
+    const y = qubitY(rows[0] ?? 0);
+    const height = GEOMETRY.gateSize;
+    group.append(svgEl('rect', {
+        x: cx - COMMENT_WIDTH / 2, y: y - height / 2, width: COMMENT_WIDTH, height, rx: 10,
+        fill: COMMENT_FILL, stroke, 'stroke-width': outline,
+    }));
+    const fontSize = 9;
+    const lineHeight = 10.5;
+    const lines = wrapCommentLines(text, 10, 3);
+    lines.forEach((line, index) => {
+        const offset = (index - (lines.length - 1) / 2) * lineHeight;
+        addText(group, line, {
+            x: cx, y: y + 1 + offset, 'text-anchor': 'middle', 'dominant-baseline': 'middle',
+            'font-size': fontSize, 'font-weight': 600, fill: COMMENT_TEXT_FILL, 'pointer-events': 'none',
+        });
+    });
+};
+
 const appendMultiGateShapes = (
     group: SVGGElement,
     gate: Gate,
@@ -307,7 +414,7 @@ const renderGate = (
     const title = svgEl('title');
     const args = operation.qi.map((qi) => `q${qi}`).join(', ');
     title.textContent = `${operation.gn}${gate ? ` — ${gate.desc}` : ''}`
-        + `${args ? ` on ${args}` : ''}${error ? ` — ${error}` : ''}`;
+        + `${args ? ` on ${args}` : ''}${operation.text ? ` — ${operation.text}` : ''}${error ? ` — ${error}` : ''}`;
     group.append(title);
 
     if (!gate) {
@@ -320,6 +427,8 @@ const renderGate = (
             x: cx, y: firstY + 1, 'text-anchor': 'middle', 'dominant-baseline': 'middle',
             'font-size': 11, 'font-weight': 700, fill: '#991b1b', 'pointer-events': 'none',
         });
+    } else if (gate.comment) {
+        renderCommentShape(group, gate, operation, cx, displayRows, qubits, stroke, strokeWidth);
     } else if (gate.colspan === 1) {
         const size = GEOMETRY.gateSize;
         const y = qubitY(displayRows[0]);
@@ -338,11 +447,14 @@ const renderGate = (
 
     if (!ghost) {
         const pad = 8;
+        const hitWidth = Math.max(GEOMETRY.gateSize, gate?.comment ? COMMENT_WIDTH : GEOMETRY.gateSize);
+        const hitTop = gate?.allQubits ? qubitY(0) : firstY;
+        const hitBottom = gate?.allQubits ? qubitY(Math.max(qubits - 1, 0)) : lastY;
         group.append(svgEl('rect', {
-            x: cx - GEOMETRY.gateSize / 2 - pad,
-            y: firstY - GEOMETRY.gateSize / 2 - pad,
-            width: GEOMETRY.gateSize + pad * 2,
-            height: (lastY - firstY) + GEOMETRY.gateSize + pad * 2,
+            x: cx - hitWidth / 2 - pad,
+            y: hitTop - GEOMETRY.gateSize / 2 - pad,
+            width: hitWidth + pad * 2,
+            height: (hitBottom - hitTop) + GEOMETRY.gateSize + pad * 2,
             fill: 'transparent',
             'pointer-events': 'all',
         }));

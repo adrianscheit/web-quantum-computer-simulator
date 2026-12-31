@@ -35,15 +35,18 @@ export const simulate = (options: SimulationOptions): SimulationOutput => {
     const now = options.now ?? (() => Date.now());
     const progressInterval = options.progressIntervalMs ?? 300;
     const startTime = now();
-    const total = operations.length;
+    // Comment gates are notes only: strip them before validating/simulating so they never touch
+    // the state vector and their qubits do not count as used.
+    const activeOperations = operations.filter((operation) => !gatesMap.get(operation.gn)?.comment);
+    const total = activeOperations.length;
 
     if (!Number.isInteger(qubitsQuantity) || qubitsQuantity < 0 || qubitsQuantity > MAX_QUBITS) {
         throw new Error(`Cannot simulate ${qubitsQuantity} qubits (allowed: 0..${MAX_QUBITS})`);
     }
     for (let i = 0; i < total; ++i) {
-        const validated = validateOperation(operations[i], qubitsQuantity);
+        const validated = validateOperation(activeOperations[i], qubitsQuantity);
         if (validated.error) {
-            throw new Error(`Operation #${i + 1} (${operations[i].gn}) is invalid: ${validated.error}`);
+            throw new Error(`Operation #${i + 1} (${activeOperations[i].gn}) is invalid: ${validated.error}`);
         }
     }
 
@@ -52,7 +55,7 @@ export const simulate = (options: SimulationOptions): SimulationOutput => {
     // afterwards, filling untouched qubits with their fixed |0> value. This avoids allocating
     // and iterating over unused trailing and interior qubits.
     const used = new Array<boolean>(qubitsQuantity).fill(false);
-    for (const operation of operations) {
+    for (const operation of activeOperations) {
         for (const qi of operation.qi) {
             used[qi] = true;
         }
@@ -64,7 +67,7 @@ export const simulate = (options: SimulationOptions): SimulationOutput => {
         }
     }
     const compactQubits = compactIndex.size;
-    const compactOperations: Operation[] = operations.map((operation) => ({
+    const compactOperations: Operation[] = activeOperations.map((operation) => ({
         gn: operation.gn,
         qi: operation.qi.map((qi) => compactIndex.get(qi)!),
     }));

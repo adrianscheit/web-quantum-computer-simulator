@@ -23,6 +23,9 @@ export const helpHtml = (): string => {
   <li>Press <kbd>Simulate</kbd> (bottom-right of the editor) to run the circuit locally in a Web Worker; a cancelable progress dialog blocks the editor while it runs, and results appear in the results panel.</li>
   <li>All qubits start in |0&gt; (shown as <code>0 →</code> at the left of each wire). After simulating, each wire ends with its outcome and probability; editing the circuit clears those results. Results below ${minPercent} probability are hidden, with a note in the results panel telling you how many very-low-probability outcomes were hidden; qubits fixed across all outcomes are shown in a 100% row.</li>
   <li>The simulator supports up to ${MAX_QUBITS} qubits; the state space grows as 2<sup>n</sup>.</li>
+  <li><strong>Comments</strong> are yellow sticky notes for explaining a circuit: <code>COMMENT</code> sits on one qubit
+  and <code>COMMENT_ALL</code> spans every qubit (vertical note with rotated text). Click a comment to edit its text
+  in the inspector. Comments never affect the calculation and are skipped by the simulator.</li>
 </ul>
 <h3>Shortcuts</h3>
 <ul>

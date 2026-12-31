@@ -1,5 +1,5 @@
-import { MAX_QUBITS, MIN_RESULT_PROBABILITY, type GateName, type Operation, type Result } from '../core/domain.ts';
-import { GATES, gatesMap } from '../core/gates.ts';
+import { cloneOperation, MAX_QUBITS, MIN_RESULT_PROBABILITY, type GateName, type Operation, type Result } from '../core/domain.ts';
+import { GATES, gatesMap, type Gate } from '../core/gates.ts';
 import { validateProgram, type ValidatedOperation } from '../core/validate.ts';
 import { EXAMPLES } from '../io/examples.ts';
 import { parseProgramJson, serializeProgram, type ProgramDocument } from '../io/program.ts';
@@ -170,7 +170,7 @@ export class App {
         return {
             version: 2,
             qubits: state.qubits,
-            operations: state.operations.map((operation) => ({ gn: operation.gn, qi: [...operation.qi] })),
+            operations: state.operations.map(cloneOperation),
         };
     }
 
@@ -181,19 +181,20 @@ export class App {
         placeholder.value = '';
         placeholder.textContent = 'Place gate…';
         select.append(placeholder);
-        const groups: Array<{ label: string; colspan: number }> = [
-            { label: 'Single-qubit', colspan: 1 },
-            { label: 'Two-qubit', colspan: 2 },
-            { label: 'Three-qubit', colspan: 3 },
+        const groups: Array<{ label: string; match: (gate: Gate) => boolean }> = [
+            { label: 'Single-qubit', match: (gate) => gate.colspan === 1 && !gate.comment },
+            { label: 'Two-qubit', match: (gate) => gate.colspan === 2 && !gate.comment },
+            { label: 'Three-qubit', match: (gate) => gate.colspan === 3 && !gate.comment },
+            { label: 'Comments (no effect)', match: (gate) => gate.comment === true },
         ];
         for (const group of groups) {
             const optgroup = document.createElement('optgroup');
             optgroup.label = group.label;
-            for (const gate of GATES.filter((item) => item.colspan === group.colspan)) {
+            for (const gate of GATES.filter(group.match)) {
                 const option = document.createElement('option');
                 option.value = gate.name;
                 option.textContent = `${gate.name} — ${gate.desc}`;
-                option.title = `${gate.desc} (${gate.colspan} qubit${gate.colspan === 1 ? '' : 's'})`;
+                option.title = `${gate.desc} (${gate.allQubits ? 'all qubits' : `${gate.colspan} qubit${gate.colspan === 1 ? '' : 's'}`})`;
                 optgroup.append(option);
             }
             if (optgroup.children.length > 0) {
@@ -251,7 +252,7 @@ export class App {
                     this.store.loadProgram({
                         version: 2,
                         qubits: example.qubits,
-                        operations: example.operations.map((operation) => ({ gn: operation.gn, qi: [...operation.qi] })),
+                        operations: example.operations.map(cloneOperation),
                     }, true);
                     autoSimulate = true;
                 } catch {
@@ -421,7 +422,7 @@ export class App {
                 `<option value="${escapeHtml(item.name)}"${item.name === operation.gn ? ' selected' : ''}>`
                 + `${escapeHtml(item.name)} — ${escapeHtml(item.desc)}</option>`),
         ].join('');
-        const argumentCount = gate ? gate.colspan : operation.qi.length;
+        const argumentCount = gate ? (gate.allQubits ? 0 : gate.colspan) : operation.qi.length;
         const rows = Array.from({ length: argumentCount }, (_, argumentIndex) => {
             const current = operation.qi[argumentIndex];
             const options: string[] = [];
@@ -434,16 +435,21 @@ export class App {
             return `<label class="field"><span>${escapeHtml(qubitRoleLabel(gate?.name, argumentIndex))}</span>`
                 + `<select data-field="qi" data-arg="${argumentIndex}">${options.join('')}</select></label>`;
         }).join('');
+        const commentField = gate?.comment
+            ? `<label class="field"><span>Text</span><input type="text" data-field="text" maxlength="400"`
+                + ` value="${escapeHtml(operation.text ?? '')}"></label>`
+            : '';
         const error = validated.error
             ? `<p class="error-text">${escapeHtml(validated.error)}</p>`
             : '';
         panel.hidden = false;
         panel.innerHTML = `
             <div class="panel-head">
-                <strong>Gate</strong>
+                <strong>${gate?.comment ? 'Comment' : 'Gate'}</strong>
                 <button type="button" class="icon-btn" data-action="close" aria-label="Close">✕</button>
             </div>
             <label class="field"><span>Type</span><select data-field="gate">${gateOptions}</select></label>
+            ${commentField}
             ${rows}
             ${error}
             <div class="row-buttons">
@@ -703,6 +709,11 @@ export class App {
             return;
         }
         const state = this.store.getState();
+        if (gate.allQubits) {
+            // An all-qubit comment spans the whole circuit and takes one click, no qubit argument.
+            this.placeGateAt(gate.name, worldX, worldY, []);
+            return;
+        }
         const qubits = Math.max(state.qubits, gate.colspan);
         if (qubits > MAX_QUBITS) {
             this.showToast(`Maximum is ${MAX_QUBITS} qubits`);
@@ -752,12 +763,18 @@ export class App {
             return;
         }
         const point = this.panZoom.screenToWorld(event.clientX, event.clientY);
-        const row = pointToQubit(point.y, qubits);
-        if (this.placementArgs.includes(row)) {
-            this.clearPlacementPreview();
-            return;
+        let qi: number[];
+        if (gate.allQubits) {
+            qi = [];
+        } else {
+            const row = pointToQubit(point.y, qubits);
+            if (this.placementArgs.includes(row)) {
+                this.clearPlacementPreview();
+                return;
+            }
+            qi = [...this.placementArgs, row];
         }
-        const plan = this.planPlacement(this.activeGate, point.x, point.y, [...this.placementArgs, row]);
+        const plan = this.planPlacement(this.activeGate, point.x, point.y, qi);
         if (!plan || !plan.ok) {
             this.clearPlacementPreview();
             return;
@@ -793,25 +810,34 @@ export class App {
             return undefined;
         }
         const state = this.store.getState();
-        const qubits = Math.max(state.qubits, gate.colspan);
+        const qubits = Math.max(state.qubits, gate.allQubits ? 0 : gate.colspan);
         if (qubits > MAX_QUBITS) {
             return { ok: false, error: `Maximum is ${MAX_QUBITS} qubits` };
         }
-        if (qi.length < 1 || qi.length > gate.colspan) {
-            return { ok: false, error: `${gate.name} requires ${gate.colspan} qubits` };
-        }
-        if (new Set(qi).size !== qi.length) {
-            return { ok: false, error: 'The same qubit is used multiple times for this gate' };
-        }
-        for (const qubit of qi) {
-            if (!Number.isInteger(qubit) || qubit < 0 || qubit >= qubits) {
-                return { ok: false, error: `Qubit q${qubit} is out of range` };
+        if (gate.allQubits) {
+            if (qi.length !== 0) {
+                return { ok: false, error: `${gate.name} takes no qubit arguments` };
+            }
+        } else {
+            if (qi.length < 1 || qi.length > gate.colspan) {
+                return { ok: false, error: `${gate.name} requires ${gate.colspan} qubits` };
+            }
+            if (new Set(qi).size !== qi.length) {
+                return { ok: false, error: 'The same qubit is used multiple times for this gate' };
+            }
+            for (const qubit of qi) {
+                if (!Number.isInteger(qubit) || qubit < 0 || qubit >= qubits) {
+                    return { ok: false, error: `Qubit q${qubit} is out of range` };
+                }
             }
         }
         const layout = computeLayout(state.operations, state.qubits);
         const column = pointToColumn(worldX);
         const insertIndex = insertionIndexForColumn(layout, column);
         const operation: Operation = { gn: gate.name, qi: [...qi] };
+        if (gate.comment) {
+            operation.text = 'Comment';
+        }
         const boundaryColumn = previewBoundaryColumn(layout, insertIndex);
         const ghost: LayoutGate = {
             opIndex: insertIndex,
@@ -890,7 +916,7 @@ export class App {
             startColumn: layoutGate.column,
             startQubitRow: pointToQubit(world.y, state.qubits),
             dragArgIndex,
-            original: { gn: operation.gn, qi: [...operation.qi] },
+            original: cloneOperation(operation),
             qubits: state.qubits,
             moved: false,
         };
@@ -1140,7 +1166,7 @@ export class App {
     }
 
     private handleInspectorChange(event: Event): void {
-        const target = event.target as HTMLSelectElement | null;
+        const target = event.target as HTMLSelectElement | HTMLInputElement | null;
         if (!target?.dataset.field || this.selectedIndex === undefined) {
             return;
         }
@@ -1156,30 +1182,40 @@ export class App {
                 return;
             }
             const qi: number[] = [];
-            for (let argument = 0; argument < newGate.colspan; ++argument) {
-                const existing = operation.qi[argument];
-                if (existing !== undefined) {
-                    qi.push(existing);
-                    continue;
+            if (!newGate.allQubits) {
+                for (let argument = 0; argument < newGate.colspan; ++argument) {
+                    const existing = operation.qi[argument];
+                    if (existing !== undefined) {
+                        qi.push(existing);
+                        continue;
+                    }
+                    let candidate = 0;
+                    while (qi.includes(candidate)) {
+                        candidate += 1;
+                    }
+                    qi.push(candidate);
                 }
-                let candidate = 0;
-                while (qi.includes(candidate)) {
-                    candidate += 1;
-                }
-                qi.push(candidate);
             }
-            this.attempt(() => this.store.updateOperation(index, { gn: newGate.name, qi }));
+            const next: Operation = { gn: newGate.name, qi };
+            if (newGate.comment) {
+                next.text = operation.text ?? 'Comment';
+            }
+            this.attempt(() => this.store.updateOperation(index, next));
+        } else if (target.dataset.field === 'text') {
+            const next = cloneOperation(operation);
+            next.text = target.value;
+            this.attempt(() => this.store.updateOperation(index, next));
         } else if (target.dataset.field === 'qi') {
             const argument = Number(target.dataset.arg);
             if (!Number.isInteger(argument) || argument < 0) {
                 return;
             }
-            const qi = [...operation.qi];
-            while (qi.length <= argument) {
-                qi.push(0);
+            const next = cloneOperation(operation);
+            while (next.qi.length <= argument) {
+                next.qi.push(0);
             }
-            qi[argument] = Number(target.value);
-            this.attempt(() => this.store.updateOperation(index, { gn: operation.gn, qi }));
+            next.qi[argument] = Number(target.value);
+            this.attempt(() => this.store.updateOperation(index, next));
         }
     }
 
@@ -1225,7 +1261,7 @@ export class App {
         const loaded = this.attempt(() => this.store.loadProgram({
             version: 2,
             qubits: example.qubits,
-            operations: example.operations.map((operation) => ({ gn: operation.gn, qi: [...operation.qi] })),
+            operations: example.operations.map(cloneOperation),
         }));
         if (!loaded) {
             return;
@@ -1293,17 +1329,20 @@ export class App {
         }
         const qubitsQuantity = state.qubits;
         const usedQubits = Array<boolean>(qubitsQuantity).fill(false);
+        const operations: Operation[] = [];
         for (const operation of state.operations) {
+            // Comment gates are notes only: skip them so they do not mark qubits as used and
+            // never reach the simulation worker.
+            if (gatesMap.get(operation.gn)?.comment) {
+                continue;
+            }
             for (const qi of operation.qi) {
                 if (qi >= 0 && qi < qubitsQuantity) {
                     usedQubits[qi] = true;
                 }
             }
+            operations.push(cloneOperation(operation));
         }
-        const operations: Operation[] = state.operations.map((operation) => ({
-            gn: operation.gn,
-            qi: [...operation.qi],
-        }));
         const revisionAtStart = this.programRevision;
         this.simulation = { status: 'running', progress: 0 };
         this.renderAll();

@@ -23,7 +23,9 @@ typecheck, tests, build, deploy `dist/`).
 - **Pan & zoom**: drag the background to pan, wheel/pinch to zoom, `Fit` (or `0`) to reset, `+`/`-` to zoom.
 - **Undo/redo**, complement (append the reversed program), clear, add/remove qubits, example circuits.
 - **Gate set**: `X`, `Y`, `Z`, `H`, `SP` (phase S), `T`, `√X`, `CX`, `CY`, `CZ`, `SWAP`, `√SWAP`, `CCX`
-  (Toffoli), `CSWAP`.
+  (Toffoli), `CSWAP`, plus non-simulated **comments**: `COMMENT` (yellow sticky note on one qubit) and
+  `COMMENT_ALL` (tall yellow note spanning every qubit with text rotated 90°). Click a comment to edit its text
+  in the inspector; comments are skipped by the simulator and never affect the results.
 - **Simulation**: typed-array (`Float64Array`) engine in a module Web Worker with throttled progress and
   cancellation. Up to **20 qubits** (state space `2^n`); qubits with no operations are skipped and their fixed
   `|0>` values are filled back into the results. The Bell pair example (`H` + `CX`) is loaded and simulated
@@ -81,15 +83,19 @@ interface ProgramDocument {
 }
 
 interface Operation {
-  gn: GateName;                // e.g. "H", "CX"
-  qi: number[];                // 0-based qubits in the gate's argument order
+  gn: GateName;                // e.g. "H", "CX", "COMMENT", "COMMENT_ALL"
+  qi: number[];                // 0-based qubits in the gate's argument order ([] for COMMENT_ALL)
+  text?: string;               // comment text (only used by comment gates)
 }
 ```
 
 Example: `{"version":2,"qubits":2,"operations":[{"gn":"H","qi":[0]},{"gn":"CX","qi":[0,1]}]}` prepares a Bell
 pair. All qubits start in `|0>`; for multi-qubit gates `qi` order matches the gate's input order (for `CX`,
 `qi[0]` is the control and `qi[1]` is the target; `qi[0]` is the least-significant bit in basis indexes).
-Legacy JSON arrays of `{gn, qi}` are accepted on import and sized to the highest qubit + 1.
+Comment gates are stored like any other operation with an optional `text` field: `COMMENT` uses one qubit in `qi`,
+and `COMMENT_ALL` uses `qi: []` and spans the whole circuit. Legacy JSON arrays of `{gn, qi}` are accepted on
+import and sized to the highest qubit + 1. Built-in examples (Bell pair, GHZ, Teleport |1>) include comment notes
+explaining the circuit.
 
 ## Share links
 

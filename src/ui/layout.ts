@@ -43,7 +43,9 @@ export const computeLayout = (operations: readonly Operation[], qubits: number):
 
     operations.forEach((operation, opIndex) => {
         const validated = validateOperation(operation, MAX_QUBITS);
-        const rows = operation.qi.filter((qi) => Number.isInteger(qi) && qi >= 0 && qi < qubits);
+        const rows = validated.gate?.allQubits
+            ? Array.from({ length: qubits }, (_, qubit) => qubit)
+            : operation.qi.filter((qi) => Number.isInteger(qi) && qi >= 0 && qi < qubits);
         let column = 0;
         if (rows.length > 0) {
             const spanStart = Math.min(...rows);

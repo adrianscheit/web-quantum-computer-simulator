@@ -58,7 +58,7 @@ src/
     program.ts     parse v1 `Operation[]` and v2 `{version, qubits, operations}`, serialize v2
     share.ts       #p=<base64url(v2)> encode/decode; load-only (no auto-run/callback)
     storage.ts     opt-in localStorage helper (key `program`)
-    examples.ts    Bell pair, GHZ, Teleport |0>, Teleport |1>
+    examples.ts    Bell pair, GHZ, Teleport |1> (comment notes explain each step)
   main.ts          mounts App into #app
   dev-server.ts    dev server (Bun HTML bundling + worker route) and static preview server
 scripts/build.ts   Bun.build app HTML + separate simulation.worker.js into dist/
@@ -71,6 +71,12 @@ scripts/build.ts   Bun.build app HTML + separate simulation.worker.js into dist/
   non-constant qubits when multiple outcomes exist, filters `<= MIN_RESULT_PROBABILITY` (0.001), sorts descending,
   and reports how many non-zero outcomes were hidden by the threshold. Field renamed from legacy `propability` to
   `probability` (no results API remains).
+- **Comments:** `COMMENT` (one qubit, yellow sticky note box) and `COMMENT_ALL` (`qi: []`, tall yellow note
+  spanning every qubit with text rotated 90°) are rendered from `operation.text` (optional string, preserved by
+  `cloneOperation`, store/edit helpers, and v2 JSON). They carry `comment: true` in `gatesMap` (plus
+  `allQubits: true` for `COMMENT_ALL`), reserve all rows in layout when `allQubits`, and are stripped before
+  validation/simulation in `simulate()` and in `app.simulate()` (so they never mark qubits as used). The
+  inspector edits their text via `data-field="text"`.
 - **Unused qubits:** `simulate()` compacts only qubits referenced by operations into a dense index space
   (ascending original order), simulates that smaller state, and expands result rows back to the full
   `qubitsQuantity` with untouched qubits fixed at `false` (|0>). Trailing and interior unused qubits are both
@@ -140,7 +146,8 @@ scripts/build.ts   Bun.build app HTML + separate simulation.worker.js into dist/
 1. Add the name to `GATE_NAMES` in `src/core/domain.ts` (picker/export order).
 2. Define it in `src/core/gates.ts` (row-major square matrix, size `2^colspan`; `defineGate` validates).
 3. If it is multi-qubit, add its symbol to `appendMultiGateShapes` in `src/ui/render.ts` and role labels in
-   `qubitRoleLabel` (`src/ui/template.ts`), plus examples/help if appropriate.
+   `qubitRoleLabel` (`src/ui/template.ts`), plus examples/help if appropriate. Special non-simulated gates
+   (like `COMMENT`/`COMMENT_ALL`) use gate options (`comment`, `allQubits`) and special-case rendering/placement.
 4. `src/core/gates.test.ts` automatically verifies unitarity and basis-state reversibility for all registered
    gates.
 

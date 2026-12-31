@@ -13,6 +13,9 @@ export const validateQubitIndexes = (
     qi: number[],
     maxQubits: number = MAX_QUBITS,
 ): string | undefined => {
+    if (gate.allQubits) {
+        return qi.length === 0 ? undefined : 'An all-qubit comment takes no qubit arguments';
+    }
     if (qi.length !== gate.colspan) {
         return 'Incorrect number of qubits assigned to this gate';
     }

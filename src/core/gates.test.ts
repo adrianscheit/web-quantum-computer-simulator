@@ -15,10 +15,14 @@ const identityMatrix = (size: number): { re: Float64Array; im: Float64Array } =>
 
 describe('gate registry', () => {
     it('registers all legacy gates', () => {
-        expect(GATES.length).toBe(14);
+        expect(GATES.length).toBe(16);
         for (const name of GATE_NAMES) {
             expect(gatesMap.get(name)?.name).toBe(name);
         }
+        expect(gatesMap.get('COMMENT')?.comment).toBe(true);
+        expect(gatesMap.get('COMMENT')?.allQubits).toBeUndefined();
+        expect(gatesMap.get('COMMENT_ALL')?.comment).toBe(true);
+        expect(gatesMap.get('COMMENT_ALL')?.allQubits).toBe(true);
     });
 
     it.each(GATES.map((gate) => [gate.name, gate] as const))('%s is unitary (G * G† = I)', (_name, gate) => {

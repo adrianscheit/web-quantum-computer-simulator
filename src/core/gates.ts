@@ -11,6 +11,16 @@ export interface Gate {
     readonly color: string;
     readonly re: Float64Array;
     readonly im: Float64Array;
+    /** Comment placeholder: rendered as a sticky note, skipped by the simulator. */
+    readonly comment?: boolean;
+    /** Comment spanning every qubit in the circuit (takes no qubit arguments). */
+    readonly allQubits?: boolean;
+}
+
+interface GateOptions {
+    color?: string;
+    comment?: boolean;
+    allQubits?: boolean;
 }
 
 type Entry = readonly [real: number, imag?: number];
@@ -32,7 +42,7 @@ const single = (a: Entry, b: Entry, c: Entry, d: Entry): Entry[][] => [
     [c, d],
 ];
 
-const defineGate = (name: GateName, desc: string, rows: Entry[][], color?: string): Gate => {
+const defineGate = (name: GateName, desc: string, rows: Entry[][], options: GateOptions = {}): Gate => {
     const size = rows.length;
     const colspan = Math.log2(size);
     if (!Number.isInteger(colspan) || size !== rows[0]?.length) {
@@ -53,9 +63,11 @@ const defineGate = (name: GateName, desc: string, rows: Entry[][], color?: strin
         desc,
         colspan,
         size,
-        color: color ?? colors[colspan] ?? '#fecaca',
+        color: options.color ?? colors[colspan] ?? '#fecaca',
         re,
         im,
+        ...(options.comment ? { comment: true } : {}),
+        ...(options.allQubits ? { allQubits: true } : {}),
     };
 };
 
@@ -116,11 +128,24 @@ CSWAP_ROWS[5] = [[0], [0], [0], [0], [0], [0], [1], [0]];
 CSWAP_ROWS[6] = [[0], [0], [0], [0], [0], [1], [0], [0]];
 const CSWAP = defineGate('CSWAP', 'Controlled SWAP', CSWAP_ROWS);
 
+// Comment placeholders: identity matrices so the registry stays unitary, but they are filtered
+// out before simulation and never touch the state vector. Rendered as yellow sticky notes.
+const COMMENT = defineGate('COMMENT', 'Comment on one qubit (no effect)', identityOf(2), {
+    color: '#fef08a',
+    comment: true,
+});
+const COMMENT_ALL = defineGate('COMMENT_ALL', 'Comment across all qubits (no effect)', identityOf(2), {
+    color: '#fef08a',
+    comment: true,
+    allQubits: true,
+});
+
 /** All gates in palette order. */
 export const GATES: readonly Gate[] = [
     X, Y, Z, H, SP, T, SQRT_X,
     CX, CY, CZ, SWAP, SQRT_SWAP,
     CCX, CSWAP,
+    COMMENT, COMMENT_ALL,
 ];
 
 /** Gate name -> gate definition. */

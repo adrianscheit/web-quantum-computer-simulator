@@ -55,9 +55,9 @@ describe('App DOM smoke tests', () => {
         const root = document.getElementById('app')!;
         new App(root);
 
-        expect(document.querySelectorAll('#gate-select option').length).toBe(15);
+        expect(document.querySelectorAll('#gate-select option').length).toBe(17);
         const gates = [...document.querySelectorAll('#world .gate')];
-        expect(gates.map((gate) => gate.getAttribute('data-gate'))).toEqual(['H', 'CX']);
+        expect(gates.map((gate) => gate.getAttribute('data-gate'))).toEqual(['COMMENT_ALL', 'COMMENT', 'H', 'CX']);
         expect(document.querySelectorAll('#world line.wire').length).toBe(2);
         expect(document.querySelectorAll('#world [data-qubit-index]').length).toBe(2);
         const inputLabels = [...document.querySelectorAll('#world .io-label.input-label')];
@@ -492,7 +492,8 @@ describe('App DOM smoke tests', () => {
             dispatchFromHappyDom(window as unknown as Element, event);
         };
         const titles = (): string[] =>
-            [...document.querySelectorAll('#world .gate title')].map((title) => title.textContent ?? '');
+            [...document.querySelectorAll('#world .gate:not([data-gate="COMMENT"]):not([data-gate="COMMENT_ALL"]) title')]
+                .map((title) => title.textContent ?? '');
         expect(titles()[0]).toContain('on q0');
         expect(titles()[1]).toContain('on q0, q1');
 
@@ -685,8 +686,72 @@ describe('App DOM smoke tests', () => {
         expect(document.getElementById('menu-dropdown')!.hidden).toBe(false);
         document.querySelector<HTMLButtonElement>('[data-example="bell"]')!.click();
 
-        expect(document.querySelectorAll('#world .gate').length).toBe(2);
+        const gates = [...document.querySelectorAll('#world .gate')];
+        expect(gates.map((gate) => gate.getAttribute('data-gate'))).toEqual(['COMMENT_ALL', 'COMMENT', 'H', 'CX']);
         expect(document.getElementById('menu-dropdown')!.hidden).toBe(true);
         expect(document.querySelectorAll('#world line.wire').length).toBe(2);
+    });
+
+    it('places comment gates, edits their text, and skips them when simulating', () => {
+        document.body.innerHTML = '<div id="app"></div>';
+        const root = document.getElementById('app')!;
+
+        class CommentWorker {
+            static instances: CommentWorker[] = [];
+            listeners: Record<string, Array<(event: unknown) => void>> = {};
+            posted: Array<{ id: number; operations: unknown[] }> = [];
+            constructor() {
+                CommentWorker.instances.push(this);
+            }
+            addEventListener(type: string, listener: (event: unknown) => void): void {
+                (this.listeners[type] ??= []).push(listener);
+            }
+            postMessage(message: unknown): void {
+                this.posted.push(message as { id: number; operations: unknown[] });
+            }
+            terminate(): void { /* no-op */ }
+        }
+
+        const previousWorker = (globalThis as { Worker?: unknown }).Worker;
+        (globalThis as { Worker?: unknown }).Worker = CommentWorker;
+        try {
+            new App(root);
+            clearProgram();
+
+            const svg = document.getElementById('circuit')!;
+            const gateSelect = document.getElementById('gate-select') as HTMLSelectElement;
+            gateSelect.value = 'COMMENT';
+            dispatchFromHappyDom(gateSelect, new window.Event('change', { bubbles: true }));
+            clickPointer(svg, columnCenterX(0), qubitY(0));
+
+            const note = document.querySelector('#world .gate[data-gate="COMMENT"]');
+            expect(note).not.toBeNull();
+            expect(note?.querySelector('rect')?.getAttribute('fill')).toBe('#fef08a');
+            const inspector = document.getElementById('inspector')!;
+            const textInput = inspector.querySelector<HTMLInputElement>('input[data-field="text"]')!;
+            expect(textInput.value).toBe('Comment');
+            textInput.value = 'First note';
+            dispatchFromHappyDom(textInput, new window.Event('change', { bubbles: true }));
+            const updatedNote = document.querySelector('#world .gate[data-gate="COMMENT"]');
+            expect(updatedNote?.querySelector('title')?.textContent).toContain('First note');
+
+            gateSelect.value = 'COMMENT_ALL';
+            dispatchFromHappyDom(gateSelect, new window.Event('change', { bubbles: true }));
+            clickPointer(svg, columnCenterX(1), qubitY(1));
+            const tallNote = document.querySelector('#world .gate[data-gate="COMMENT_ALL"]');
+            expect(tallNote).not.toBeNull();
+            expect(tallNote?.querySelector('text')?.getAttribute('transform')).toContain('rotate(-90');
+            expect(inspector.querySelector('select[data-field="qi"]')).toBeNull();
+
+            // Comments are stripped before reaching the simulation worker.
+            dispatchFromHappyDom(
+                document.getElementById('btn-simulate')!,
+                new window.MouseEvent('click', { bubbles: true }),
+            );
+            expect(CommentWorker.instances.length).toBe(1);
+            expect(CommentWorker.instances[0].posted[0].operations).toEqual([]);
+        } finally {
+            (globalThis as { Worker?: unknown }).Worker = previousWorker;
+        }
     });
 });

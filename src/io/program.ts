@@ -27,7 +27,14 @@ const parseOperations = (value: unknown): Operation[] => {
         if (!Array.isArray(item.qi) || !item.qi.every((q) => typeof q === 'number' && Number.isInteger(q))) {
             throw new Error(`Operation #${index + 1}: "qi" must be an array of integers`);
         }
-        return { gn: item.gn as GateName, qi: [...item.qi] };
+        if (item.text !== undefined && typeof item.text !== 'string') {
+            throw new Error(`Operation #${index + 1}: "text" must be a string`);
+        }
+        const operation: Operation = { gn: item.gn as GateName, qi: [...item.qi] };
+        if (item.text !== undefined) {
+            operation.text = item.text;
+        }
+        return operation;
     });
 };
 

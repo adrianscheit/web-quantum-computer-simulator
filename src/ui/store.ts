@@ -1,4 +1,4 @@
-import { MAX_QUBITS, type Operation } from '../core/domain.ts';
+import { cloneOperation, MAX_QUBITS, type Operation } from '../core/domain.ts';
 import type { ProgramDocument } from '../io/program.ts';
 
 export interface ProgramState {
@@ -7,8 +7,6 @@ export interface ProgramState {
 }
 
 export type StoreListener = (state: ProgramState) => void;
-
-const cloneOperation = (operation: Operation): Operation => ({ gn: operation.gn, qi: [...operation.qi] });
 
 const cloneState = (state: ProgramState): ProgramState => ({
     qubits: state.qubits,
@@ -141,6 +139,7 @@ export class ProgramStore {
         if (
             from === to
             && existing.gn === next.gn
+            && existing.text === next.text
             && existing.qi.length === next.qi.length
             && existing.qi.every((value, index) => value === next.qi[index])
         ) {
@@ -211,10 +210,11 @@ export class ProgramStore {
             }
             return qubit >= to && qubit < from ? qubit + 1 : qubit;
         };
-        const nextOperations = operations.map((operation) => ({
-            gn: operation.gn,
-            qi: operation.qi.map(remap),
-        }));
+        const nextOperations = operations.map((operation) => {
+            const next = cloneOperation(operation);
+            next.qi = operation.qi.map(remap);
+            return next;
+        });
         this.commit({ qubits, operations: nextOperations });
     }
 
@@ -233,10 +233,11 @@ export class ProgramStore {
         const removed = operations.filter((operation) => operation.qi.includes(index)).length;
         const nextOperations = operations
             .filter((operation) => !operation.qi.includes(index))
-            .map((operation) => ({
-                gn: operation.gn,
-                qi: operation.qi.map((qubit) => (qubit > index ? qubit - 1 : qubit)),
-            }));
+            .map((operation) => {
+                const next = cloneOperation(operation);
+                next.qi = operation.qi.map((qubit) => (qubit > index ? qubit - 1 : qubit));
+                return next;
+            });
         this.commit({ qubits: qubits - 1, operations: nextOperations });
         return removed;
     }

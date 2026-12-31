@@ -25,6 +25,19 @@ describe('program format', () => {
         expect(parseProgramValue(JSON.parse(serializeProgram(document, false)))).toEqual(document);
     });
 
+    it('parses and serializes comment text', () => {
+        const document = {
+            version: 2 as const,
+            qubits: 2,
+            operations: [
+                { gn: 'COMMENT_ALL' as const, qi: [], text: 'spans all qubits' },
+                { gn: 'COMMENT' as const, qi: [1], text: 'note on q1' },
+            ],
+        };
+        expect(parseProgramJson(serializeProgram(document))).toEqual(document);
+        expect(() => parseProgramValue([{ gn: 'COMMENT', qi: [0], text: 42 }])).toThrow('"text" must be a string');
+    });
+
     it('accepts legacy programs with an unknown gate (validated later in the UI)', () => {
         const program = parseProgramValue([{ gn: 'NOPE', qi: [0] }]);
         expect(String(program.operations[0].gn)).toBe('NOPE');
