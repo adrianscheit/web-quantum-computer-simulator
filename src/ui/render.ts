@@ -28,6 +28,8 @@ export interface QubitDragPreview {
 
 export interface RenderOptions {
     selectedIndex?: number;
+    /** Qubit row selected for the qubit inspector panel. */
+    selectedQubit?: number;
     drag?: DragPreview;
     ghost?: GhostPreview;
     /** Real qubit count; rows at or beyond it are drawn as dashed preview wires. */
@@ -91,6 +93,9 @@ const addText = (
 
 /** Yellow sticky-note styling shared by both comment gate types. */
 const COMMENT_FILL = '#fef08a';
+/** Geometry of the visible circle around each qubit label (world coordinates). */
+const QUBIT_HANDLE_CX = GEOMETRY.left - 70;
+const QUBIT_HANDLE_RADIUS = 20;
 const COMMENT_TEXT_FILL = '#713f12';
 const COMMENT_WIDTH = 66;
 
@@ -437,9 +442,13 @@ export const renderCircuit = (
         const previewWire = qubit >= realQubits;
         const draggingQubit = options.qubitDrag?.from === qubit;
         const dropTarget = !previewWire && options.qubitDrag?.to === qubit && options.qubitDrag.from !== qubit;
+        const selectedQubit = !previewWire && options.selectedQubit === qubit;
         const wireClasses = ['wire'];
         if (previewWire) {
             wireClasses.push('preview-wire');
+        }
+        if (selectedQubit) {
+            wireClasses.push('qubit-selected');
         }
         if (draggingQubit) {
             wireClasses.push('qubit-dragging');
@@ -456,14 +465,53 @@ export const renderCircuit = (
         if (previewWire) {
             labelClasses.push('preview-label');
         }
+        if (selectedQubit) {
+            labelClasses.push('selected');
+        }
         if (draggingQubit) {
             labelClasses.push(options.qubitDrag?.remove ? 'removing' : 'dragging');
         }
-        addText(world, `q${qubit}`, {
-            x: GEOMETRY.left - 60, y: y + 5,
-            'text-anchor': 'end', 'font-size': 16, 'font-weight': 700,
-            fill: '#475569', class: labelClasses.join(' '),
-        });
+        if (!previewWire) {
+            // Visible circular drag handle around the qubit label (left of the wire start).
+            const handleClasses = ['qubit-handle'];
+            if (selectedQubit) {
+                handleClasses.push('selected');
+            }
+            if (draggingQubit) {
+                handleClasses.push(options.qubitDrag?.remove ? 'removing' : 'dragging');
+            }
+            if (dropTarget) {
+                handleClasses.push('drop-target');
+            }
+            const handle = svgEl('g', {
+                class: handleClasses.join(' '),
+                'data-qubit-index': qubit,
+            });
+            handle.append(svgEl('rect', {
+                x: 0, y: y - GEOMETRY.rowHeight / 2,
+                width: wireStartX(), height: GEOMETRY.rowHeight,
+                fill: 'transparent', 'pointer-events': 'all',
+            }));
+            handle.append(svgEl('circle', {
+                cx: QUBIT_HANDLE_CX, cy: y, r: QUBIT_HANDLE_RADIUS,
+                class: 'qubit-handle-ring',
+            }));
+            const handleTitle = svgEl('title');
+            handleTitle.textContent = `q${qubit} — click to inspect, drag to reorder qubits, drag outside the rows to remove`;
+            handle.append(handleTitle);
+            addText(handle, `q${qubit}`, {
+                x: GEOMETRY.left - 60, y: y + 5,
+                'text-anchor': 'end', 'font-size': 16, 'font-weight': 700,
+                fill: '#475569', class: labelClasses.join(' '),
+            });
+            world.append(handle);
+        } else {
+            addText(world, `q${qubit}`, {
+                x: GEOMETRY.left - 60, y: y + 5,
+                'text-anchor': 'end', 'font-size': 16, 'font-weight': 700,
+                fill: '#475569', class: labelClasses.join(' '),
+            });
+        }
         addText(world, '0 →', {
             x: wireStartX() - 2, y: y + 4,
             'text-anchor': 'end', 'font-size': 12, 'font-weight': 600,
@@ -478,19 +526,6 @@ export const renderCircuit = (
                 class: 'io-label output-label',
                 'pointer-events': 'none',
             });
-        }
-        if (!previewWire) {
-            // Transparent drag handle over the qubit label area (left of the wire start).
-            const handle = svgEl('g', { class: 'qubit-handle', 'data-qubit-index': qubit });
-            handle.append(svgEl('rect', {
-                x: 0, y: y - GEOMETRY.rowHeight / 2,
-                width: wireStartX(), height: GEOMETRY.rowHeight,
-                fill: 'transparent', 'pointer-events': 'all',
-            }));
-            const handleTitle = svgEl('title');
-            handleTitle.textContent = `q${qubit} — drag to reorder qubits, drag outside the rows to remove`;
-            handle.append(handleTitle);
-            world.append(handle);
         }
     }
 

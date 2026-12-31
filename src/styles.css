@@ -61,6 +61,13 @@ button {
     cursor: pointer;
 }
 
+select,
+input[type="checkbox"],
+.gate-picker,
+.dropdown-check {
+    cursor: pointer;
+}
+
 button:hover:not(:disabled) {
     border-color: var(--primary);
 }
@@ -225,6 +232,12 @@ button.danger {
     cursor: grabbing;
 }
 
+/* A gate is armed: clicking a wire places it. */
+#circuit.placement-active,
+#circuit.placement-active .wire {
+    cursor: crosshair;
+}
+
 .gate {
     cursor: grab;
 }
@@ -233,7 +246,9 @@ button.danger {
     filter: brightness(0.96);
 }
 
-.gate:active {
+.gate:active,
+.gate.dragging,
+.gate.removing {
     cursor: grabbing;
 }
 
@@ -265,8 +280,42 @@ button.danger {
     cursor: grab;
 }
 
-.qubit-handle:active {
+.qubit-handle:active,
+.qubit-handle.dragging,
+.qubit-handle.removing {
     cursor: grabbing;
+}
+
+.qubit-handle-ring {
+    fill: var(--panel);
+    stroke: var(--border);
+    stroke-width: 1.5;
+}
+
+.qubit-handle:hover .qubit-handle-ring {
+    stroke: var(--primary);
+    stroke-width: 2;
+}
+
+.qubit-handle.selected .qubit-handle-ring {
+    fill: color-mix(in srgb, var(--primary) 14%, var(--panel));
+    stroke: var(--primary);
+    stroke-width: 2.5;
+}
+
+.qubit-handle.dragging .qubit-handle-ring {
+    opacity: 0.4;
+}
+
+.qubit-handle.removing .qubit-handle-ring {
+    fill: color-mix(in srgb, var(--danger) 14%, var(--panel));
+    stroke: var(--danger);
+    stroke-width: 2.5;
+}
+
+.qubit-handle.drop-target .qubit-handle-ring {
+    stroke: var(--primary);
+    stroke-width: 2.5;
 }
 
 .wire.qubit-dragging {
@@ -276,6 +325,21 @@ button.danger {
 .wire.qubit-drop-target {
     stroke: var(--primary);
     stroke-width: 3;
+}
+
+.wire.qubit-selected {
+    stroke: var(--primary);
+    stroke-width: 3;
+}
+
+.qubit-label.selected {
+    fill: var(--primary);
+}
+
+.qubit-value {
+    color: var(--text);
+    font-size: 13px;
+    word-break: break-word;
 }
 
 .qubit-label.dragging {
@@ -617,7 +681,6 @@ th {
     gap: 8px;
     padding: 7px 10px;
     font-size: 13px;
-    cursor: pointer;
 }
 
 .dropdown-check input {
@@ -731,6 +794,7 @@ kbd {
 
 a {
     color: var(--primary);
+    cursor: pointer;
 }
 
 @media (max-width: 1080px) {

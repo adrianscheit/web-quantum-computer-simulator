@@ -536,6 +536,61 @@ describe('App DOM smoke tests', () => {
         expect(titles().length).toBe(2);
     });
 
+    it('selects a qubit on click, shows qubit info in the panel, and deletes it with undo', () => {
+        document.body.innerHTML = '<div id="app"></div>';
+        const root = document.getElementById('app')!;
+        new App(root);
+
+        const svg = document.getElementById('circuit')!;
+        svg.getBoundingClientRect = () => ({
+            x: 0, y: 0, left: 0, top: 0, right: 2000, bottom: 2000, width: 2000, height: 2000,
+            toJSON: () => ({}),
+        }) as DOMRect;
+        const pointer = (type: string, clientX: number, clientY: number): unknown =>
+            new window.PointerEvent(type, { bubbles: true, cancelable: true, clientX, clientY, button: 0, pointerId: 31 });
+        const dispatchOnWindow = (event: unknown): void => {
+            dispatchFromHappyDom(window as unknown as Element, event);
+        };
+
+        // Click (no drag) on the q1 label opens the qubit panel.
+        const handle1 = document.querySelector('#world [data-qubit-index="1"]')!;
+        dispatchFromHappyDom(handle1, pointer('pointerdown', 20, qubitY(1)));
+        dispatchOnWindow(pointer('pointerup', 20, qubitY(1)));
+
+        const inspector = document.getElementById('inspector')!;
+        expect(inspector.hidden).toBe(false);
+        expect(inspector.textContent).toContain('Qubit');
+        expect(inspector.textContent).toContain('q1');
+        expect(inspector.textContent).toContain('Row 2 of 2');
+        expect(inspector.textContent).toContain('CX');
+        expect(document.querySelector('#world .qubit-label.selected')?.textContent).toBe('q1');
+        expect(document.querySelector('#world .qubit-handle.selected .qubit-handle-ring')).not.toBeNull();
+        expect(document.querySelector('#world line.wire.qubit-selected')).not.toBeNull();
+
+        // Selecting a gate replaces the qubit panel and clears the qubit highlight.
+        const gateEl = document.querySelector('#world .gate[data-gate="H"]')!;
+        dispatchFromHappyDom(gateEl, new window.MouseEvent('click', { bubbles: true }));
+        expect(inspector.textContent).toContain('Gate');
+        expect(inspector.querySelector('select[data-field="gate"]')).not.toBeNull();
+        expect(document.querySelector('#world .qubit-label.selected')).toBeNull();
+
+        // Click q1 again and use the panel's delete button.
+        const handleAgain = document.querySelector('#world [data-qubit-index="1"]')!;
+        dispatchFromHappyDom(handleAgain, pointer('pointerdown', 20, qubitY(1)));
+        dispatchOnWindow(pointer('pointerup', 20, qubitY(1)));
+        inspector.querySelector<HTMLButtonElement>('[data-action="delete-qubit"]')!.click();
+        expect(document.getElementById('qubit-label')!.textContent).toBe('Qubits: 1');
+        expect(inspector.hidden).toBe(true);
+        expect([...document.querySelectorAll('#world .gate')].map((gate) => gate.getAttribute('data-gate')))
+            .toEqual(['COMMENT_ALL', 'COMMENT', 'H']);
+
+        // Deleting from the panel is one undo step.
+        dispatchFromHappyDom(document.getElementById('btn-undo')!, new window.MouseEvent('click', { bubbles: true }));
+        expect(document.getElementById('qubit-label')!.textContent).toBe('Qubits: 2');
+        expect([...document.querySelectorAll('#world .gate')].map((gate) => gate.getAttribute('data-gate')))
+            .toEqual(['COMMENT_ALL', 'COMMENT', 'H', 'CX']);
+    });
+
     it('shows many hidden very-low-probability outcomes as a note in results', () => {
         document.body.innerHTML = '<div id="app"></div>';
         const root = document.getElementById('app')!;

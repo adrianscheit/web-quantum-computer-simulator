@@ -121,6 +121,8 @@ export class App {
     private readonly world: SVGGElement;
     private readonly panZoom: PanZoom;
     private selectedIndex: number | undefined;
+    /** Qubit row selected for the qubit panel (mutually exclusive with `selectedIndex`). */
+    private selectedQubit: number | undefined;
     private activeGate: GateName | undefined;
     /** Qubits chosen so far (in click order) for an armed multi-qubit gate. */
     private placementArgs: number[] = [];
@@ -280,6 +282,9 @@ export class App {
         if (this.selectedIndex !== undefined && this.selectedIndex >= state.operations.length) {
             this.selectedIndex = undefined;
         }
+        if (this.selectedQubit !== undefined && this.selectedQubit >= state.qubits) {
+            this.selectedQubit = undefined;
+        }
         if (this.persistEnabled) {
             saveProgram(serializeProgram(this.documentState(), false));
         }
@@ -305,8 +310,10 @@ export class App {
             ? baseLayout
             : computeLayout(state.operations, previewQubits);
         const freshResult = this.isResultsFresh() ? this.simulation.result : undefined;
+        this.svg.classList.toggle('placement-active', this.activeGate !== undefined);
         renderCircuit(this.world, displayLayout, {
             selectedIndex: this.selectedIndex,
+            selectedQubit: this.selectedQubit,
             drag: dragPreview
                 ? { fromIndex: this.gateDrag?.fromIndex ?? dragPreview.targetIndex, remove: dragPreview.remove }
                 : undefined,
@@ -408,6 +415,14 @@ export class App {
 
     private renderInspector(state: ProgramState): void {
         const panel = byId('inspector');
+        if (this.selectedQubit !== undefined) {
+            if (this.selectedQubit >= state.qubits) {
+                this.selectedQubit = undefined;
+            } else {
+                this.renderQubitInspector(panel, state, this.selectedQubit);
+                return;
+            }
+        }
         if (this.selectedIndex === undefined || !state.operations[this.selectedIndex]) {
             panel.hidden = true;
             panel.replaceChildren();
@@ -455,6 +470,35 @@ export class App {
             ${error}
             <div class="row-buttons">
                 <button type="button" data-action="delete" class="danger">Delete</button>
+            </div>
+        `;
+    }
+
+    private renderQubitInspector(panel: HTMLElement, state: ProgramState, index: number): void {
+        const gateNames = state.operations
+            .filter((operation) => operation.qi.includes(index))
+            .map((operation) => operation.gn);
+        const usedText = gateNames.length > 0
+            ? `${gateNames.length} gate${gateNames.length === 1 ? '' : 's'} (${gateNames.join(', ')})`
+            : 'No gates';
+        const marginal = this.isResultsFresh() ? this.simulation.result?.marginals[index] : undefined;
+        const outcomeField = marginal
+            ? `<div class="field"><span>Output</span><span class="qubit-value">0: ${formatProbability(marginal.zero)}`
+                + ` · 1: ${formatProbability(marginal.one)}</span></div>`
+            : '';
+        const deleteDisabled = state.qubits <= 1 ? ' disabled' : '';
+        panel.hidden = false;
+        panel.innerHTML = `
+            <div class="panel-head">
+                <strong>Qubit</strong>
+                <button type="button" class="icon-btn" data-action="close" aria-label="Close">✕</button>
+            </div>
+            <div class="field"><span>Name</span><span class="qubit-value">q${index}</span></div>
+            <div class="field"><span>Position</span><span class="qubit-value">Row ${index + 1} of ${state.qubits}</span></div>
+            <div class="field"><span>Used by</span><span class="qubit-value">${escapeHtml(usedText)}</span></div>
+            ${outcomeField}
+            <div class="row-buttons">
+                <button type="button" data-action="delete-qubit" class="danger"${deleteDisabled}>Delete qubit</button>
             </div>
         `;
     }
@@ -550,6 +594,7 @@ export class App {
         onClick('btn-complement', () => {
             this.closeMenu();
             this.selectedIndex = undefined;
+            this.selectedQubit = undefined;
             this.attempt(() => this.store.complement());
         });
         onClick('btn-undo', () => this.undo());
@@ -567,6 +612,7 @@ export class App {
         onClick('btn-clear', () => {
             this.closeMenu();
             this.selectedIndex = undefined;
+            this.selectedQubit = undefined;
             this.attempt(() => this.store.clear());
         });
         onClick('btn-help', () => {
@@ -641,6 +687,7 @@ export class App {
                 return;
             }
             this.selectedIndex = index;
+            this.selectedQubit = undefined;
             this.activeGate = undefined;
             this.placementArgs = [];
             this.placementPreview = undefined;
@@ -659,14 +706,20 @@ export class App {
             }
             if (action === 'close') {
                 this.selectedIndex = undefined;
+                this.selectedQubit = undefined;
                 this.renderAll();
                 return;
             }
-            if (this.selectedIndex === undefined) {
+            if (action === 'delete') {
+                if (this.selectedIndex !== undefined) {
+                    this.deleteSelected();
+                }
                 return;
             }
-            if (action === 'delete') {
-                this.deleteSelected();
+            if (action === 'delete-qubit') {
+                if (this.selectedQubit !== undefined) {
+                    this.deleteSelectedQubit();
+                }
             }
         });
         byId('inspector').addEventListener('change', (event) => this.handleInspectorChange(event));
@@ -693,8 +746,9 @@ export class App {
 
     private handleBackgroundClick(clientX: number, clientY: number): void {
         if (!this.activeGate) {
-            if (this.selectedIndex !== undefined) {
+            if (this.selectedIndex !== undefined || this.selectedQubit !== undefined) {
                 this.selectedIndex = undefined;
+                this.selectedQubit = undefined;
                 this.renderAll();
             }
             return;
@@ -866,6 +920,7 @@ export class App {
             return;
         }
         this.selectedIndex = plan.insertIndex;
+        this.selectedQubit = undefined;
         this.renderAll();
     }
 
@@ -1032,6 +1087,7 @@ export class App {
         if (drag.preview?.remove) {
             const gateName = drag.original.gn;
             this.selectedIndex = undefined;
+            this.selectedQubit = undefined;
             if (this.attempt(() => this.store.removeOperation(drag.fromIndex))) {
                 this.showToast(`Removed ${gateName} — dropped outside the circuit`);
             }
@@ -1041,6 +1097,7 @@ export class App {
         const targetIndex = drag.preview?.targetIndex ?? drag.fromIndex;
         const operation = drag.preview?.operation ?? drag.original;
         this.selectedIndex = targetIndex;
+        this.selectedQubit = undefined;
         const moved = this.attempt(() => this.store.relocateOperation(drag.fromIndex, targetIndex, operation));
         if (!moved) {
             this.selectedIndex = drag.fromIndex;
@@ -1131,15 +1188,21 @@ export class App {
         }
         this.detachQubitDragListeners();
         this.qubitDrag = undefined;
-        if (canceled || !drag.moved) {
+        if (canceled) {
             if (drag.moved) {
                 this.renderAll();
             }
             return;
         }
+        if (!drag.moved) {
+            // A click on the qubit label selects the qubit for the inspector panel.
+            this.selectQubit(drag.from);
+            return;
+        }
         if (drag.remove) {
             const removedOps = this.store.getState().operations.filter((operation) => operation.qi.includes(drag.from)).length;
             this.selectedIndex = undefined;
+            this.selectedQubit = undefined;
             if (this.attempt(() => {
                 this.store.removeQubitAt(drag.from);
             })) {
@@ -1150,8 +1213,20 @@ export class App {
             }
         } else if (drag.target !== undefined && drag.target !== drag.from) {
             const target = drag.target;
+            this.selectedIndex = undefined;
+            // Follow the dragged qubit to its new row.
+            this.selectedQubit = this.selectedQubit === drag.from ? target : undefined;
             this.attempt(() => this.store.moveQubit(drag.from, target));
         }
+        this.renderAll();
+    }
+
+    private selectQubit(index: number): void {
+        this.selectedQubit = index;
+        this.selectedIndex = undefined;
+        this.activeGate = undefined;
+        this.placementArgs = [];
+        this.placementPreview = undefined;
         this.renderAll();
     }
 
@@ -1229,11 +1304,29 @@ export class App {
         this.attempt(() => this.store.removeOperation(index));
     }
 
+    private deleteSelectedQubit(): void {
+        if (this.selectedQubit === undefined) {
+            return;
+        }
+        const index = this.selectedQubit;
+        const removedOps = this.store.getState().operations.filter((operation) => operation.qi.includes(index)).length;
+        this.selectedQubit = undefined;
+        if (this.attempt(() => {
+            this.store.removeQubitAt(index);
+        })) {
+            const opsNote = removedOps > 0
+                ? ` and removed ${removedOps} gate${removedOps === 1 ? '' : 's'} using it`
+                : '';
+            this.showToast(`Removed q${index}${opsNote}`);
+        }
+    }
+
     private undo(): void {
         if (!this.store.canUndo) {
             return;
         }
         this.selectedIndex = undefined;
+        this.selectedQubit = undefined;
         this.store.undo();
     }
 
@@ -1242,6 +1335,7 @@ export class App {
             return;
         }
         this.selectedIndex = undefined;
+        this.selectedQubit = undefined;
         this.store.redo();
     }
 
@@ -1256,6 +1350,7 @@ export class App {
         this.simulation = { status: 'idle', progress: 0 };
         this.resultRevision = -1;
         this.selectedIndex = undefined;
+        this.selectedQubit = undefined;
         this.activeGate = undefined;
         this.placementArgs = [];
         this.placementPreview = undefined;
@@ -1396,6 +1491,7 @@ export class App {
         this.simulation = { status: 'idle', progress: 0 };
         this.resultRevision = -1;
         this.selectedIndex = undefined;
+        this.selectedQubit = undefined;
         this.activeGate = undefined;
         this.placementArgs = [];
         this.placementPreview = undefined;
@@ -1501,8 +1597,9 @@ export class App {
             this.renderAll();
             return;
         }
-        if (this.selectedIndex !== undefined) {
+        if (this.selectedIndex !== undefined || this.selectedQubit !== undefined) {
             this.selectedIndex = undefined;
+            this.selectedQubit = undefined;
             this.renderAll();
         }
     }
@@ -1548,6 +1645,9 @@ export class App {
             if (this.selectedIndex !== undefined) {
                 event.preventDefault();
                 this.deleteSelected();
+            } else if (this.selectedQubit !== undefined) {
+                event.preventDefault();
+                this.deleteSelectedQubit();
             }
             return;
         }

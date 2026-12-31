@@ -119,9 +119,15 @@ scripts/build.ts   Bun.build app HTML + separate simulation.worker.js into dist/
   hash is cleared with `history.replaceState`. Persistence is opt-in via the menu checkbox; unchecking clears
   localStorage.
 - **Qubit rows:** each real qubit has a `.qubit-handle` (`data-qubit-index`) over the left label area; PanZoom
-  ignores it. Dragging a qubit onto another row reorders/renumbers qubits via `ProgramStore.moveQubit` (all
+  ignores it. The handle draws a visible `.qubit-handle-ring` circle behind the qubit label (so it is obvious
+  where to click/drag) and wraps the label text; `.qubit-handle.selected`/`.dragging`/`.removing`/`.drop-target`
+  style the ring. Dragging a qubit onto another row reorders/renumbers qubits via `ProgramStore.moveQubit` (all
   operation `qi` remapped, one undo step); dropping it outside the rows removes that qubit via
-  `ProgramStore.removeQubitAt` (drops operations using it and shifts higher indexes). The inspector has no
+  `ProgramStore.removeQubitAt` (drops operations using it and shifts higher indexes). Clicking a qubit label
+  (pointerdown/up without drag) selects that qubit (`selectedQubit`, mutually exclusive with gate
+  `selectedIndex`), highlights its wire/label (`.wire.qubit-selected`, `.qubit-label.selected`) and opens the
+  same `#inspector` panel with qubit info (name, row, gates using it, output marginals when results are fresh)
+  and a Delete qubit button (`data-action="delete-qubit"`, disabled for the last qubit). The inspector has no
   operation-number header or move-earlier/later buttons.
 - **Rendering/UI:** SVG world group is transformed by `PanZoom`; `renderCircuit` replaces only world children
   and preserves the transform. Gate groups carry `data-op-index` for click selection. The top bar has a
