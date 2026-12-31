@@ -1,4 +1,4 @@
-import type { Result } from '../core/domain.ts';
+import type { QubitMarginals } from '../core/domain.ts';
 import type { Gate } from '../core/gates.ts';
 import type { CircuitLayout, LayoutGate } from './layout.ts';
 import { GEOMETRY, columnCenterX, qubitY, wireEndX, wireStartX } from './layout.ts';
@@ -32,51 +32,11 @@ export interface RenderOptions {
     ghost?: GhostPreview;
     /** Real qubit count; rows at or beyond it are drawn as dashed preview wires. */
     baseQubits?: number;
-    /** Per-qubit outcome probabilities; when present, drawn at the end of each wire. */
-    qubitResults?: readonly QubitOutcome[];
+    /** Per-qubit marginals (over all outcomes); when present, drawn at the end of each wire. */
+    qubitResults?: readonly QubitMarginals[];
     /** Qubit row being dragged/reordered. */
     qubitDrag?: QubitDragPreview;
 }
-
-/** Marginal measurement probabilities for one qubit (zero + one = 1 for normalized outcomes). */
-export interface QubitOutcome {
-    zero: number;
-    one: number;
-}
-
-/**
- * Per-qubit marginals derived from the simulation result rows. The synthetic all-constant row
- * (probability 1 with `undefined` for varying qubits) is excluded so probabilities are not double-counted.
- */
-export const summarizeQubitResults = (results: readonly Result[], qubits: number): QubitOutcome[] => {
-    const outcomeRows = results.filter((row) => !row.values.some((value) => value === undefined));
-    const summaries: QubitOutcome[] = [];
-    for (let qubit = 0; qubit < qubits; ++qubit) {
-        let zero = 0;
-        let one = 0;
-        for (const row of outcomeRows) {
-            const value = row.values[qubit];
-            if (value === true) {
-                one += row.probability;
-            } else if (value === false) {
-                zero += row.probability;
-            }
-        }
-        if (zero === 0 && one === 0) {
-            // No varied outcome rows (e.g. all outcomes were filtered out): fall back to a fixed value.
-            const fixed = results.find((row) => row.values[qubit] !== undefined);
-            if (fixed) {
-                if (fixed.values[qubit] === true) {
-                    one = fixed.probability;
-                } else {
-                    zero = fixed.probability;
-                }
-            }
-        }
-        summaries.push({ zero, one });
-    }
-    return summaries;
-};
 
 const formatPercent = (probability: number): string => {
     const percent = probability * 100;
@@ -84,7 +44,7 @@ const formatPercent = (probability: number): string => {
     return `${text.replace(/\.0+$/u, '').replace(/(\.\d*?)0+$/u, '$1')}%`;
 };
 
-const formatQubitOutcome = ({ zero, one }: QubitOutcome): string => {
+const formatQubitOutcome = ({ zero, one }: QubitMarginals): string => {
     const epsilon = 1e-6;
     if (zero <= epsilon && one <= epsilon) {
         return '→ 0/1';

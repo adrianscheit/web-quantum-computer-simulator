@@ -1,6 +1,6 @@
-import { MAX_QUBITS, type Operation, type Result } from './domain.ts';
+import { MAX_QUBITS, type Operation, type QubitMarginals, type Result } from './domain.ts';
 import { gatesMap } from './gates.ts';
-import { applyGate, calcResultsDetailed, emptyState, newState, type StateVector } from './state.ts';
+import { applyGate, calcMarginals, calcResultsDetailed, emptyState, newState, type StateVector } from './state.ts';
 import { validateOperation } from './validate.ts';
 
 export interface SimulationOptions {
@@ -24,6 +24,8 @@ export interface SimulationOutput {
     durationMs: number;
     /** Non-zero outcomes omitted from `results` because they are below the probability threshold. */
     hiddenOutcomes: number;
+    /** Per-qubit marginals over all outcomes, including the hidden low-probability ones. */
+    marginals: QubitMarginals[];
 }
 
 /**
@@ -87,6 +89,7 @@ export const simulate = (options: SimulationOptions): SimulationOutput => {
                 canceled: true,
                 durationMs: now() - startTime,
                 hiddenOutcomes: 0,
+                marginals: [],
             };
         }
         const operation = compactOperations[i];
@@ -107,7 +110,8 @@ export const simulate = (options: SimulationOptions): SimulationOutput => {
         }
     }
 
-    const summary = calcResultsDetailed(state, compactQubits);
+    // Expand rows to the full qubit width before computing results so untouched qubits (always |0>)
+    // are detected as fixed values and still show up in the synthetic probability-1 row.
     const expandValues = (values: readonly (boolean | undefined)[]): (boolean | undefined)[] => {
         const expanded: (boolean | undefined)[] = new Array(qubitsQuantity).fill(false);
         for (const [original, compact] of compactIndex) {
@@ -115,17 +119,23 @@ export const simulate = (options: SimulationOptions): SimulationOutput => {
         }
         return expanded;
     };
-    const results: Result[] = summary.results.map((result) => ({
-        probability: result.probability,
-        values: expandValues(result.values),
-    }));
+    const summary = calcResultsDetailed(state, compactQubits, undefined, expandValues);
+    // Marginals cover ALL outcomes (including those hidden by the threshold) so the diagram can
+    // show e.g. 50/50 for qubits whose outcome rows were filtered out.
+    const compactMarginals = calcMarginals(state, compactQubits);
+    const marginals: QubitMarginals[] = [];
+    for (let qubit = 0; qubit < qubitsQuantity; ++qubit) {
+        const compact = compactIndex.get(qubit);
+        marginals.push(compact === undefined ? { zero: 1, one: 0 } : compactMarginals[compact]);
+    }
     options.onProgress?.(1);
     return {
-        results,
+        results: summary.results,
         operationsQuantity: total,
         simulatedOperations: completed,
         canceled: false,
         durationMs: now() - startTime,
         hiddenOutcomes: summary.hiddenOutcomes,
+        marginals,
     };
 };

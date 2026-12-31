@@ -1,4 +1,4 @@
-import type { Operation, Result } from '../core/domain.ts';
+import type { Operation, QubitMarginals, Result } from '../core/domain.ts';
 
 export interface SimulationStartRequest {
     type: 'start';
@@ -23,6 +23,8 @@ export interface ResultMessage {
     simulatedOperations: number;
     durationMs: number;
     hiddenOutcomes: number;
+    /** Per-qubit marginals over all outcomes, including hidden low-probability ones. */
+    marginals: QubitMarginals[];
 }
 
 export interface ErrorMessage {

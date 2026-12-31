@@ -1,4 +1,6 @@
-import { cloneOperation, MAX_QUBITS, MIN_RESULT_PROBABILITY, type GateName, type Operation, type Result } from '../core/domain.ts';
+import {
+    cloneOperation, MAX_QUBITS, MIN_RESULT_PROBABILITY, type GateName, type Operation, type QubitMarginals, type Result,
+} from '../core/domain.ts';
 import { GATES, gatesMap, type Gate } from '../core/gates.ts';
 import { validateProgram, type ValidatedOperation } from '../core/validate.ts';
 import { EXAMPLES } from '../io/examples.ts';
@@ -13,7 +15,7 @@ import {
     previewBoundaryColumn, pointToColumn, pointToQubit, qubitY, type CircuitLayout, type LayoutGate,
 } from './layout.ts';
 import { PanZoom } from './panzoom.ts';
-import { renderCircuit, summarizeQubitResults, type GhostPreview } from './render.ts';
+import { renderCircuit, type GhostPreview } from './render.ts';
 import { ProgramStore, type ProgramState } from './store.ts';
 import { APP_TEMPLATE, escapeHtml, qubitRoleLabel } from './template.ts';
 
@@ -23,6 +25,7 @@ interface SimulationResultData {
     simulatedOperations: number;
     durationMs: number;
     hiddenOutcomes: number;
+    marginals: QubitMarginals[];
     qubitsQuantity: number;
     usedQubits: boolean[];
 }
@@ -309,9 +312,7 @@ export class App {
                 : undefined,
             ghost,
             baseQubits: state.qubits,
-            qubitResults: freshResult
-                ? summarizeQubitResults(freshResult.results, state.qubits)
-                : undefined,
+            qubitResults: freshResult ? freshResult.marginals : undefined,
             qubitDrag: this.qubitDrag?.moved
                 ? { from: this.qubitDrag.from, to: this.qubitDrag.target, remove: this.qubitDrag.remove }
                 : undefined,

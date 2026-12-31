@@ -124,6 +124,10 @@ describe('App DOM smoke tests', () => {
                 simulatedOperations: 2,
                 durationMs: 1,
                 hiddenOutcomes: 0,
+                marginals: [
+                    { zero: 0.5, one: 0.5 },
+                    { zero: 0.5, one: 0.5 },
+                ],
             });
             expect(document.getElementById('sim-overlay')!.hidden).toBe(true);
             const results = document.getElementById('results')!;
@@ -572,6 +576,10 @@ describe('App DOM smoke tests', () => {
                 simulatedOperations: 0,
                 durationMs: 1,
                 hiddenOutcomes: 37,
+                marginals: [
+                    { zero: 1, one: 0 },
+                    { zero: 1, one: 0 },
+                ],
             });
             const results = document.getElementById('results')!;
             expect(results.textContent).toContain('37 more possible outcomes');
@@ -652,6 +660,10 @@ describe('App DOM smoke tests', () => {
                 simulatedOperations: 2,
                 durationMs: 1,
                 hiddenOutcomes: 0,
+                marginals: [
+                    { zero: 1, one: 0 },
+                    { zero: 1, one: 0 },
+                ],
             });
             expect(overlay.hidden).toBe(true);
             expect(document.getElementById('results')!.hidden).toBe(false);

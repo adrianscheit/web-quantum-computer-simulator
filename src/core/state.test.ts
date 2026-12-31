@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'bun:test';
 import { gatesMap } from './gates.ts';
-import { applyGate, calcResults, calcResultsDetailed, emptyState, getQubitsValues, newState, setBits, takeBits } from './state.ts';
+import {
+    applyGate, calcMarginals, calcResults, calcResultsDetailed, emptyState, getQubitsValues, newState, setBits, takeBits,
+} from './state.ts';
 import { stateEquals } from './test-utils.ts';
 
 const gateState = (qubits: number, basis: number) => {
@@ -115,5 +117,51 @@ describe('calcResults', () => {
         const results = calcResults(state, 2);
         expect(results[0]).toEqual({ probability: 1, values: [true, undefined] });
         expect(results.length).toBe(3);
+    });
+
+    it('detects constant qubits from expanded rows even when all outcomes are filtered out', () => {
+        const state = newState(1);
+        state.re.fill(0);
+        state.re[0] = Math.SQRT1_2;
+        state.re[1] = Math.SQRT1_2;
+        const detailed = calcResultsDetailed(state, 1, 0.6, (values) => [...values, false]);
+        expect(detailed.results).toEqual([{ probability: 1, values: [undefined, false] }]);
+        expect(detailed.hiddenOutcomes).toBe(2);
+    });
+});
+
+describe('calcMarginals', () => {
+    it('reports fixed qubits from a basis state', () => {
+        expect(calcMarginals(newState(2), 2)).toEqual([
+            { zero: 1, one: 0 },
+            { zero: 1, one: 0 },
+        ]);
+        expect(calcMarginals(gateState(2, 1), 2)).toEqual([
+            { zero: 0, one: 1 },
+            { zero: 1, one: 0 },
+        ]);
+    });
+
+    it('reports 50/50 marginals for a Bell pair', () => {
+        const h = gatesMap.get('H')!;
+        const cx = gatesMap.get('CX')!;
+        let state = newState(2);
+        state = applyGate(h, [0], state, emptyState(2));
+        state = applyGate(cx, [0, 1], state, emptyState(2));
+        for (const marginal of calcMarginals(state, 2)) {
+            expect(marginal.zero).toBeCloseTo(0.5, 10);
+            expect(marginal.one).toBeCloseTo(0.5, 10);
+        }
+    });
+
+    it('includes outcomes below the results threshold in the marginals', () => {
+        const state = newState(11);
+        state.re.fill(Math.SQRT1_2 ** 11);
+        const marginals = calcMarginals(state, 11);
+        expect(marginals.length).toBe(11);
+        for (const marginal of marginals) {
+            expect(marginal.zero).toBeCloseTo(0.5, 10);
+            expect(marginal.one).toBeCloseTo(0.5, 10);
+        }
     });
 });

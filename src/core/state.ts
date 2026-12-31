@@ -1,4 +1,4 @@
-import { type Result, MIN_RESULT_PROBABILITY } from './domain.ts';
+import { type QubitMarginals, type Result, MIN_RESULT_PROBABILITY } from './domain.ts';
 import type { Gate } from './gates.ts';
 
 /** State vector stored as split real/imaginary arrays. */
@@ -97,17 +97,21 @@ export const applyGate = (gate: Gate, qi: number[], input: StateVector, output: 
  * Preserves legacy behavior: drops zero-probability states, prepends a synthetic probability-1
  * row holding qubits that are constant across all outcomes, filters <= threshold, sorts descending.
  * Also reports how many non-zero outcomes were hidden by the threshold.
+ * `expandValues` maps a state-vector row to full-program qubit values before constant detection, so
+ * qubits that are not part of `state` (e.g. unused |0> qubits) still count as fixed constants.
  */
 export const calcResultsDetailed = (
     state: StateVector,
     qubitsQuantity: number,
     minProbability: number = MIN_RESULT_PROBABILITY,
+    expandValues?: (values: readonly (boolean | undefined)[]) => (boolean | undefined)[],
 ): { results: Result[]; hiddenOutcomes: number } => {
+    const expand = expandValues ?? ((values: readonly (boolean | undefined)[]) => [...values]);
     const allResults: Result[] = [];
     for (let i = 0; i < state.re.length; ++i) {
         const probability = state.re[i] * state.re[i] + state.im[i] * state.im[i];
         if (probability) {
-            allResults.push({ probability, values: getQubitsValues(i, qubitsQuantity) });
+            allResults.push({ probability, values: expand(getQubitsValues(i, qubitsQuantity)) });
         }
     }
     const hiddenOutcomes = allResults.filter((result) => result.probability <= minProbability).length;
@@ -139,3 +143,32 @@ export const calcResults = (
     qubitsQuantity: number,
     minProbability: number = MIN_RESULT_PROBABILITY,
 ): Result[] => calcResultsDetailed(state, qubitsQuantity, minProbability).results;
+
+/**
+ * Per-qubit marginal measurement probabilities summed over ALL non-zero amplitudes.
+ * Unlike `calcResults` this ignores the low-probability threshold, so qubits that are 50/50 only
+ * across many tiny outcomes (e.g. 11 H gates) still report accurate marginals.
+ */
+export const calcMarginals = (state: StateVector, qubitsQuantity: number): QubitMarginals[] => {
+    const total = state.re.length;
+    const marginals: QubitMarginals[] = [];
+    for (let qubit = 0; qubit < qubitsQuantity; ++qubit) {
+        const step = 1 << qubit;
+        let zero = 0;
+        let one = 0;
+        for (let base = 0; base < total; base += step << 1) {
+            for (let offset = 0; offset < step; ++offset) {
+                const lo = base + offset;
+                const hi = lo + step;
+                const loRe = state.re[lo];
+                const loIm = state.im[lo];
+                zero += loRe * loRe + loIm * loIm;
+                const hiRe = state.re[hi];
+                const hiIm = state.im[hi];
+                one += hiRe * hiRe + hiIm * hiIm;
+            }
+        }
+        marginals.push({ zero, one });
+    }
+    return marginals;
+};

@@ -38,7 +38,7 @@ src/
   core/
     domain.ts      GateName union, GATE_NAMES order, Operation, Result { probability, values }, MAX_QUBITS=20
     gates.ts       Gate registry (split re/im typed arrays), matrixMultiply, adjoint, GATES/gatesMap
-    state.ts       takeBits/setBits/applyGate, newState/emptyState, getQubitsValues, calcResults
+    state.ts       takeBits/setBits/applyGate, newState/emptyState, getQubitsValues, calcResults, calcMarginals
     validate.ts    validateQubitIndexes/validateOperation/validateProgram/qubitStats
     simulate.ts    pure simulate({operations, qubitsQuantity, onProgress, shouldCancel, ...})
   worker/
@@ -69,8 +69,15 @@ scripts/build.ts   Bun.build app HTML + separate simulation.worker.js into dist/
   (LSB). Keep this identical to the legacy Angular engine.
 - **`calcResults` parity:** drops zero amplitudes, prepends a synthetic probability-1 row with `undefined` for
   non-constant qubits when multiple outcomes exist, filters `<= MIN_RESULT_PROBABILITY` (0.001), sorts descending,
-  and reports how many non-zero outcomes were hidden by the threshold. Field renamed from legacy `propability` to
-  `probability` (no results API remains).
+  and reports how many non-zero outcomes were hidden by the threshold. `calcResultsDetailed` accepts an
+  optional `expandValues` mapper (`simulate()` passes its compaction expander) so constant detection runs on
+  full-width rows and untouched `|0>` qubits stay visible as fixed values even when every outcome row is filtered
+  out. Field renamed from legacy `propability` to `probability` (no results API remains).
+- **Qubit marginals:** `calcMarginals(state, qubitsQuantity)` sums per-qubit zero/one probabilities over ALL
+  amplitudes, ignoring the results threshold. `simulate()` expands them to full qubit width (untouched qubits
+  `{ zero: 1, one: 0 }`) and returns `marginals: QubitMarginals[]` through the worker protocol; the circuit
+  diagram's output labels render these directly, so qubits that are 50/50 across many filtered-out outcomes
+  (e.g. 11 H gates) still show accurate percentages instead of `→ 0/1`.
 - **Comments:** `COMMENT` (one qubit, yellow sticky note box) and `COMMENT_ALL` (`qi: []`, tall yellow note
   spanning every qubit with text rotated 90°) are rendered from `operation.text` (optional string, preserved by
   `cloneOperation`, store/edit helpers, and v2 JSON). They carry `comment: true` in `gatesMap` (plus

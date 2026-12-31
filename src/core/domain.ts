@@ -33,6 +33,12 @@ export interface Result {
     values: (boolean | undefined)[];
 }
 
+/** Marginal measurement probabilities for one qubit (zero + one = 1 for normalized states). */
+export interface QubitMarginals {
+    zero: number;
+    one: number;
+}
+
 /** Hard upper bound for simulated qubits (state space is 2^n). */
 export const MAX_QUBITS = 20;
 

@@ -29,6 +29,7 @@ workerScope.addEventListener('message', (event: MessageEvent<WorkerRequest>) => 
             simulatedOperations: output.simulatedOperations,
             durationMs: output.durationMs,
             hiddenOutcomes: output.hiddenOutcomes,
+            marginals: output.marginals,
         });
     } catch (error) {
         post({

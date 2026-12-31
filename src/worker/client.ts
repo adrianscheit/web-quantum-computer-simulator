@@ -1,4 +1,4 @@
-import { cloneOperation, type Operation, type Result } from '../core/domain.ts';
+import { cloneOperation, type Operation, type QubitMarginals, type Result } from '../core/domain.ts';
 import type { WorkerResponse } from './protocol.ts';
 
 export interface SimulationHandlers {
@@ -9,6 +9,7 @@ export interface SimulationHandlers {
         simulatedOperations: number;
         durationMs: number;
         hiddenOutcomes: number;
+        marginals: QubitMarginals[];
     }): void;
     onError(message: string): void;
 }
