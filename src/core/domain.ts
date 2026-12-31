@@ -25,4 +25,4 @@ export interface Result {
 export const MAX_QUBITS = 20;
 
 /** Results below this probability are omitted from the outcome table. */
-export const MIN_RESULT_PROBABILITY = 0.02;
+export const MIN_RESULT_PROBABILITY = 0.001;

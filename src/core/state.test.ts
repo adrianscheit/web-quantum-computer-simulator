@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { gatesMap } from './gates.ts';
-import { applyGate, calcResults, emptyState, getQubitsValues, newState, setBits, takeBits } from './state.ts';
+import { applyGate, calcResults, calcResultsDetailed, emptyState, getQubitsValues, newState, setBits, takeBits } from './state.ts';
 import { stateEquals } from './test-utils.ts';
 
 const gateState = (qubits: number, basis: number) => {
@@ -93,15 +93,18 @@ describe('calcResults', () => {
         expect(calcResults(gateState(1, 1), 1)).toEqual([{ probability: 1, values: [true] }]);
     });
 
-    it('drops outcomes at or below the threshold', () => {
+    it('drops outcomes at or below the threshold and counts hidden outcomes', () => {
         const state = newState(2);
         state.re.fill(0);
         state.re[0] = 1;
         state.re[3] = 0.05;
-        const results = calcResults(state, 2);
-        expect(results.length).toBe(1);
-        expect(results[0].probability).toBe(1);
-        expect(results[0].values).toEqual([false, false]);
+        const detailed = calcResultsDetailed(state, 2, 0.02);
+        expect(detailed.results.length).toBe(1);
+        expect(detailed.results[0].probability).toBe(1);
+        expect(detailed.results[0].values).toEqual([false, false]);
+        expect(detailed.hiddenOutcomes).toBe(1);
+        // The lowered default threshold keeps this 0.25% outcome visible.
+        expect(calcResults(state, 2).length).toBe(2);
     });
 
     it('prepends a synthetic probability-1 row for constant qubits', () => {

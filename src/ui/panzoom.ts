@@ -111,8 +111,8 @@ export class PanZoom {
             return;
         }
         const target = event.target as Element | null;
-        if (target?.closest('[data-op-index]')) {
-            // Let gate clicks select an operation instead of starting a pan.
+        if (target?.closest('[data-op-index], [data-qubit-index]')) {
+            // Let gate clicks select an operation and qubit handles start a qubit drag instead of a pan.
             return;
         }
         try {

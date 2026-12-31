@@ -22,6 +22,7 @@ export interface ResultMessage {
     operationsQuantity: number;
     simulatedOperations: number;
     durationMs: number;
+    hiddenOutcomes: number;
 }
 
 export interface ErrorMessage {

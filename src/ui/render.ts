@@ -19,6 +19,13 @@ export interface GhostPreview {
     placement?: boolean;
 }
 
+/** Qubit drag preview state: dragged row, target row or removal when dropped outside. */
+export interface QubitDragPreview {
+    from: number;
+    to?: number;
+    remove?: boolean;
+}
+
 export interface RenderOptions {
     selectedIndex?: number;
     drag?: DragPreview;
@@ -27,6 +34,8 @@ export interface RenderOptions {
     baseQubits?: number;
     /** Per-qubit outcome probabilities; when present, drawn at the end of each wire. */
     qubitResults?: readonly QubitOutcome[];
+    /** Qubit row being dragged/reordered. */
+    qubitDrag?: QubitDragPreview;
 }
 
 /** Marginal measurement probabilities for one qubit (zero + one = 1 for normalized outcomes). */
@@ -297,7 +306,7 @@ const renderGate = (
 
     const title = svgEl('title');
     const args = operation.qi.map((qi) => `q${qi}`).join(', ');
-    title.textContent = `#${opIndex + 1} ${operation.gn}${gate ? ` — ${gate.desc}` : ''}`
+    title.textContent = `${operation.gn}${gate ? ` — ${gate.desc}` : ''}`
         + `${args ? ` on ${args}` : ''}${error ? ` — ${error}` : ''}`;
     group.append(title);
 
@@ -354,15 +363,34 @@ export const renderCircuit = (
     for (let qubit = 0; qubit < layout.qubits; ++qubit) {
         const y = qubitY(qubit);
         const previewWire = qubit >= realQubits;
+        const draggingQubit = options.qubitDrag?.from === qubit;
+        const dropTarget = !previewWire && options.qubitDrag?.to === qubit && options.qubitDrag.from !== qubit;
+        const wireClasses = ['wire'];
+        if (previewWire) {
+            wireClasses.push('preview-wire');
+        }
+        if (draggingQubit) {
+            wireClasses.push('qubit-dragging');
+        }
+        if (dropTarget) {
+            wireClasses.push('qubit-drop-target');
+        }
         world.append(svgEl('line', {
             x1: wireStartX(), y1: y, x2: endX, y2: y,
             stroke: '#94a3b8', 'stroke-width': 2,
-            class: previewWire ? 'wire preview-wire' : 'wire',
+            class: wireClasses.join(' '),
         }));
+        const labelClasses = ['qubit-label'];
+        if (previewWire) {
+            labelClasses.push('preview-label');
+        }
+        if (draggingQubit) {
+            labelClasses.push(options.qubitDrag?.remove ? 'removing' : 'dragging');
+        }
         addText(world, `q${qubit}`, {
             x: GEOMETRY.left - 60, y: y + 5,
             'text-anchor': 'end', 'font-size': 16, 'font-weight': 700,
-            fill: '#475569', class: previewWire ? 'qubit-label preview-label' : 'qubit-label',
+            fill: '#475569', class: labelClasses.join(' '),
         });
         addText(world, '0 →', {
             x: wireStartX() - 2, y: y + 4,
@@ -379,6 +407,33 @@ export const renderCircuit = (
                 'pointer-events': 'none',
             });
         }
+        if (!previewWire) {
+            // Transparent drag handle over the qubit label area (left of the wire start).
+            const handle = svgEl('g', { class: 'qubit-handle', 'data-qubit-index': qubit });
+            handle.append(svgEl('rect', {
+                x: 0, y: y - GEOMETRY.rowHeight / 2,
+                width: wireStartX(), height: GEOMETRY.rowHeight,
+                fill: 'transparent', 'pointer-events': 'all',
+            }));
+            const handleTitle = svgEl('title');
+            handleTitle.textContent = `q${qubit} — drag to reorder qubits, drag outside the rows to remove`;
+            handle.append(handleTitle);
+            world.append(handle);
+        }
+    }
+
+    if (
+        options.qubitDrag
+        && !options.qubitDrag.remove
+        && options.qubitDrag.to !== undefined
+        && options.qubitDrag.to !== options.qubitDrag.from
+    ) {
+        addText(world, `q${options.qubitDrag.from}`, {
+            x: GEOMETRY.left - 60, y: qubitY(options.qubitDrag.to) + 5,
+            'text-anchor': 'end', 'font-size': 16, 'font-weight': 700,
+            fill: '#2563eb', class: 'qubit-label qubit-ghost',
+            'pointer-events': 'none',
+        });
     }
 
     for (const gate of layout.gates) {

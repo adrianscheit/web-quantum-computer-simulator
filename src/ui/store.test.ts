@@ -104,6 +104,58 @@ describe('ProgramStore', () => {
         expect(before.operations.length).toBe(1);
     });
 
+    it('reorders qubits and remaps all operations in one undo step', () => {
+        const store = new ProgramStore();
+        load(store, [
+            { gn: 'H', qi: [0] },
+            { gn: 'CX', qi: [0, 2] },
+            { gn: 'X', qi: [1] },
+        ], 3);
+        store.moveQubit(0, 2);
+        expect(store.getState().qubits).toBe(3);
+        expect(store.getState().operations).toEqual([
+            { gn: 'H', qi: [2] },
+            { gn: 'CX', qi: [2, 1] },
+            { gn: 'X', qi: [0] },
+        ]);
+        store.moveQubit(2, 1);
+        expect(store.getState().operations).toEqual([
+            { gn: 'H', qi: [1] },
+            { gn: 'CX', qi: [1, 2] },
+            { gn: 'X', qi: [0] },
+        ]);
+        store.undo();
+        expect(store.getState().operations).toEqual([
+            { gn: 'H', qi: [2] },
+            { gn: 'CX', qi: [2, 1] },
+            { gn: 'X', qi: [0] },
+        ]);
+        expect(() => store.moveQubit(0, 3)).toThrow();
+    });
+
+    it('removes a qubit and the operations using it, shifting higher indexes', () => {
+        const store = new ProgramStore();
+        load(store, [
+            { gn: 'H', qi: [0] },
+            { gn: 'CX', qi: [0, 2] },
+            { gn: 'X', qi: [1] },
+        ], 3);
+        const removed = store.removeQubitAt(1);
+        expect(removed).toBe(1);
+        expect(store.getState().qubits).toBe(2);
+        expect(store.getState().operations).toEqual([
+            { gn: 'H', qi: [0] },
+            { gn: 'CX', qi: [0, 1] },
+        ]);
+        store.undo();
+        expect(store.getState().qubits).toBe(3);
+        expect(store.getState().operations.length).toBe(3);
+        store.removeQubitAt(0);
+        store.removeQubitAt(0);
+        expect(store.getState().qubits).toBe(1);
+        expect(() => store.removeQubitAt(0)).toThrow();
+    });
+
     it('rejects exceeding the maximum qubit limit', () => {
         const store = new ProgramStore();
         load(store, [], 1);

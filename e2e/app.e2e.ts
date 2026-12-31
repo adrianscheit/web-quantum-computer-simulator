@@ -49,6 +49,25 @@ const dragGateTo = async (page: Page, gate: string, worldX: number, worldY: numb
 test.beforeEach(async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('#circuit')).toBeVisible();
+    // The default Bell example is simulated on startup; wait for it so the editor is unblocked.
+    await expect(page.locator('#results table')).toBeVisible({ timeout: 10_000 });
+});
+
+const clearCircuit = async (page: Page): Promise<void> => {
+    await page.locator('#btn-menu').click();
+    await page.locator('#btn-clear').click();
+    await expect(page.locator('#world .gate')).toHaveCount(0);
+};
+
+test('loads and simulates the Bell example by default', async ({ page }) => {
+    await expect(page.locator('#world .gate')).toHaveCount(2);
+    await expect(page.locator('#world .gate[data-gate="H"]')).toHaveCount(1);
+    await expect(page.locator('#world .gate[data-gate="CX"]')).toHaveCount(1);
+    const results = page.locator('#results');
+    await expect(results).toContainText('50%');
+    await expect(results).toContainText('q0');
+    await expect(results).toContainText('q1');
+    await expect(page.locator('#btn-simulate')).toBeHidden();
 });
 
 test('menu is visible and opens without being clipped', async ({ page }) => {
@@ -114,6 +133,7 @@ test('gate selector in top bar places gates and simulation runs in the worker', 
 });
 
 test('gates can be placed and dragged to another qubit and time slot', async ({ page }) => {
+    await clearCircuit(page);
     await placeGate(page, 'H', 0, 0);
     await expect(page.locator('#world .gate[data-gate="H"]')).toHaveCount(1);
 
@@ -165,6 +185,7 @@ test('save downloads the program as JSON and open loads it back', async ({ page 
 });
 
 test('hover previews click placement and dropping a dragged gate outside removes it', async ({ page }) => {
+    await clearCircuit(page);
     await page.selectOption('#gate-select', 'H');
     const target = await worldToScreen(page, columnX(0), qubitY(0));
     await page.mouse.move(target.x, target.y);

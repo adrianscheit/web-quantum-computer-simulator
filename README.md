@@ -17,19 +17,22 @@ typecheck, tests, build, deploy `dist/`).
   order (e.g. `CX`: control first, target second). Drag a placed gate to move it in time or to other qubits
   (with a live preview; dropping it outside the circuit removes it). Dragging one connection of a multi-qubit
   gate up/down rewires it, and dropping it onto another connection of the same gate swaps those two qubits.
-  Click a gate to change its type/qubits, move it earlier/later, or delete it. Right-click on the circuit
-  cancels placement/selection like `Esc`.
+  Drag a qubit label onto another row to reorder/renumber qubits (all operations are remapped), or drop it
+  outside the qubit rows to remove that qubit and any gates using it. Click a gate to change its type/qubits
+  or delete it. Right-click on the circuit cancels placement/selection like `Esc`.
 - **Pan & zoom**: drag the background to pan, wheel/pinch to zoom, `Fit` (or `0`) to reset, `+`/`-` to zoom.
 - **Undo/redo**, complement (append the reversed program), clear, add/remove qubits, example circuits.
 - **Gate set**: `X`, `Y`, `Z`, `H`, `SP` (phase S), `T`, `√X`, `CX`, `CY`, `CZ`, `SWAP`, `√SWAP`, `CCX`
   (Toffoli), `CSWAP`.
 - **Simulation**: typed-array (`Float64Array`) engine in a module Web Worker with throttled progress and
-  cancellation. Up to **20 qubits** (state space `2^n`).
+  cancellation. Up to **20 qubits** (state space `2^n`); qubits with no operations are skipped and their fixed
+  `|0>` values are filled back into the results. The Bell pair example (`H` + `CX`) is loaded and simulated
+  on startup by default.
 - **Wire state labels**: every qubit wire starts at `0 →` and, after a simulation, ends with that qubit's
   outcome and probability (`→ 0 (100%)`, `→ 1 (100%)`, or `→ 0/1 (50% / 50%)`). Editing the circuit drops
   the displayed results.
-- **Results**: probability table with qubit values; low-probability outcomes are hidden (< 2%) and qubits
-  fixed across all outcomes get a synthetic 100% row.
+- **Results**: probability table with qubit values; low-probability outcomes are hidden (< 0.1%) with a note
+  showing how many were hidden, and qubits fixed across all outcomes get a synthetic 100% row.
 - **Save / Open program files** in the versioned v2 JSON format; legacy `Operation[]` JSON is still accepted.
 - **Share links** encode the program in the URL hash; opening one loads the circuit into the editor.
 - **Opt-in localStorage persistence** via Menu → “Remember program in this browser” (uncheck to remove).

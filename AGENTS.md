@@ -68,8 +68,13 @@ scripts/build.ts   Bun.build app HTML + separate simulation.worker.js into dist/
   significant local bit); `setBits` writes local index low bit into the last `qi` entry. `values[0]` is qubit 0
   (LSB). Keep this identical to the legacy Angular engine.
 - **`calcResults` parity:** drops zero amplitudes, prepends a synthetic probability-1 row with `undefined` for
-  non-constant qubits when multiple outcomes exist, filters `<= 0.02`, sorts descending. Field renamed from
-  legacy `propability` to `probability` (no results API remains).
+  non-constant qubits when multiple outcomes exist, filters `<= MIN_RESULT_PROBABILITY` (0.001), sorts descending,
+  and reports how many non-zero outcomes were hidden by the threshold. Field renamed from legacy `propability` to
+  `probability` (no results API remains).
+- **Unused qubits:** `simulate()` compacts only qubits referenced by operations into a dense index space
+  (ascending original order), simulates that smaller state, and expands result rows back to the full
+  `qubitsQuantity` with untouched qubits fixed at `false` (|0>). Trailing and interior unused qubits are both
+  skipped.
 - **`simulate()` validates first:** unknown gates, wrong qubit counts, duplicate/negative/out-of-range qubits,
   and `qubitsQuantity > MAX_QUBITS` throw descriptive errors. The UI validates before starting a worker and
   selects/shows the offending operation; the worker also catches and posts an `error` message.
@@ -93,10 +98,18 @@ scripts/build.ts   Bun.build app HTML + separate simulation.worker.js into dist/
   committed layout and the ghost is drawn on the column boundary just before the next gate (or after all
   gates) via `previewBoundaryColumn`/`boundaryCenterX`, so previews never reflow existing gates. The
   reflow happens once when the operation is committed.
+- **Startup:** on a fresh load with no share hash and no saved program, the Bell example (`H` + `CX`) is loaded
+  (reset undo history) and simulated once automatically when `window.Worker` is available. Shared links and
+  saved programs still load without auto-running.
 - **Security decision:** the legacy URL auto-simulation and callback API are **removed**. Never reintroduce
   auto-running a hash program or making outbound requests. Share links `#p=` only load into the editor and the
   hash is cleared with `history.replaceState`. Persistence is opt-in via the menu checkbox; unchecking clears
   localStorage.
+- **Qubit rows:** each real qubit has a `.qubit-handle` (`data-qubit-index`) over the left label area; PanZoom
+  ignores it. Dragging a qubit onto another row reorders/renumbers qubits via `ProgramStore.moveQubit` (all
+  operation `qi` remapped, one undo step); dropping it outside the rows removes that qubit via
+  `ProgramStore.removeQubitAt` (drops operations using it and shifts higher indexes). The inspector has no
+  operation-number header or move-earlier/later buttons.
 - **Rendering/UI:** SVG world group is transformed by `PanZoom`; `renderCircuit` replaces only world children
   and preserves the transform. Gate groups carry `data-op-index` for click selection. The top bar has a
   `<select id="gate-select">` (no side palette); choosing a gate sets `activeGate`, and while armed a hover
@@ -138,9 +151,10 @@ scripts/build.ts   Bun.build app HTML + separate simulation.worker.js into dist/
 - Core math, scheduling, store, and IO are pure and run under `bun test` directly.
 - DOM tests (`src/ui/app.test.ts`) use `happy-dom`: create a `Window`, assign `document`/`window`/`history`/
   `localStorage`/`requestAnimationFrame` globals (no-op rAF for deterministic coordinates), mount a fresh
-  `<div id="app">` per test, and close the window in `afterAll`. They cover mount/render, gate-picker
-  placement via pointer events (background click), inspector edits, delete/undo, and examples; they do not
-  start a real Worker.
+  `<div id="app">` per test, and close the window in `afterAll`. They cover mount/render (which loads the default
+  Bell example), gate-picker placement via pointer events (background click), inspector edits, delete/undo,
+  qubit drag reorder/removal, and examples; they do not start a real Worker (auto-simulation is gated on
+  `window.Worker`, and tests that need simulation install a fake Worker on both `globalThis` and `window`).
 - Playwright E2E (`e2e/app.e2e.ts`, `playwright.config.ts`, `testMatch: '**/*.e2e.ts'` so `bun test` ignores it)
   runs two projects: `dev-chromium` (Bun dev server)
   and `preview-chromium` (build + static preview). It verifies the menu stays in-viewport/unclipped on desktop

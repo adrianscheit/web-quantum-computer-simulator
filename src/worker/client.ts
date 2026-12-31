@@ -8,6 +8,7 @@ export interface SimulationHandlers {
         operationsQuantity: number;
         simulatedOperations: number;
         durationMs: number;
+        hiddenOutcomes: number;
     }): void;
     onError(message: string): void;
 }

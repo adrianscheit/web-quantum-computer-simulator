@@ -21,6 +21,10 @@ const clickPointer = (target: Element, clientX: number, clientY: number): void =
     }
 };
 
+const clearProgram = (): void => {
+    document.getElementById('btn-clear')!.click();
+};
+
 beforeAll(() => {
     window = new Window({ url: 'http://localhost/' });
     Object.assign(globalThis, {
@@ -52,8 +56,10 @@ describe('App DOM smoke tests', () => {
         new App(root);
 
         expect(document.querySelectorAll('#gate-select option').length).toBe(15);
-        expect(document.querySelectorAll('#world .gate').length).toBe(0);
+        const gates = [...document.querySelectorAll('#world .gate')];
+        expect(gates.map((gate) => gate.getAttribute('data-gate'))).toEqual(['H', 'CX']);
         expect(document.querySelectorAll('#world line.wire').length).toBe(2);
+        expect(document.querySelectorAll('#world [data-qubit-index]').length).toBe(2);
         const inputLabels = [...document.querySelectorAll('#world .io-label.input-label')];
         expect(inputLabels.map((label) => label.textContent)).toEqual(['0 →', '0 →']);
         expect(document.querySelectorAll('#world .io-label.output-label').length).toBe(0);
@@ -62,10 +68,79 @@ describe('App DOM smoke tests', () => {
         expect(document.getElementById('results')?.hidden).toBe(true);
     });
 
+    it('loads the Bell example and auto-simulates it by default', () => {
+        document.body.innerHTML = '<div id="app"></div>';
+        const root = document.getElementById('app')!;
+
+        class AutoWorker {
+            static instances: AutoWorker[] = [];
+            listeners: Record<string, Array<(event: unknown) => void>> = {};
+            posted: Array<{ id: number; type: string; operations: unknown[]; qubitsQuantity: number }> = [];
+            terminated = false;
+            constructor() {
+                AutoWorker.instances.push(this);
+            }
+            addEventListener(type: string, listener: (event: unknown) => void): void {
+                (this.listeners[type] ??= []).push(listener);
+            }
+            postMessage(message: unknown): void {
+                this.posted.push(message as { id: number; type: string; operations: unknown[]; qubitsQuantity: number });
+            }
+            terminate(): void {
+                this.terminated = true;
+            }
+            emit(type: string, data: unknown): void {
+                for (const listener of this.listeners[type] ?? []) {
+                    listener({ data });
+                }
+            }
+        }
+
+        const previousWorker = (globalThis as { Worker?: unknown }).Worker;
+        const windowWithWorker = window as unknown as { Worker?: unknown };
+        const previousWindowWorker = windowWithWorker.Worker;
+        (globalThis as { Worker?: unknown }).Worker = AutoWorker;
+        windowWithWorker.Worker = AutoWorker;
+        try {
+            new App(root);
+            expect(AutoWorker.instances.length).toBe(1);
+            const worker = AutoWorker.instances[0];
+            expect(worker.posted[0].type).toBe('start');
+            expect(worker.posted[0].qubitsQuantity).toBe(2);
+            expect(worker.posted[0].operations).toEqual([
+                { gn: 'H', qi: [0] },
+                { gn: 'CX', qi: [0, 1] },
+            ]);
+            expect(document.getElementById('sim-overlay')!.hidden).toBe(false);
+
+            worker.emit('message', {
+                type: 'result',
+                id: worker.posted[0].id,
+                results: [
+                    { probability: 0.5, values: [false, false] },
+                    { probability: 0.5, values: [true, true] },
+                ],
+                operationsQuantity: 2,
+                simulatedOperations: 2,
+                durationMs: 1,
+                hiddenOutcomes: 0,
+            });
+            expect(document.getElementById('sim-overlay')!.hidden).toBe(true);
+            const results = document.getElementById('results')!;
+            expect(results.hidden).toBe(false);
+            expect(results.textContent).toContain('50%');
+            expect(document.getElementById('btn-simulate')!.hidden).toBe(true);
+        } finally {
+            (globalThis as { Worker?: unknown }).Worker = previousWorker;
+            windowWithWorker.Worker = previousWindowWorker;
+        }
+    });
+
     it('places a gate by clicking a wire, edits it, deletes it, and undoes', () => {
         document.body.innerHTML = '<div id="app"></div>';
         const root = document.getElementById('app')!;
         new App(root);
+        clearProgram();
 
         const gateSelect = document.getElementById('gate-select') as HTMLSelectElement;
         gateSelect.value = 'H';
@@ -80,7 +155,8 @@ describe('App DOM smoke tests', () => {
         expect(document.querySelector('#world .gate')?.getAttribute('data-gate')).toBe('H');
         const inspector = document.getElementById('inspector')!;
         expect(inspector.hidden).toBe(false);
-        expect(inspector.textContent).toContain('Operation #1');
+        expect(inspector.textContent).not.toContain('Operation #');
+        expect(inspector.querySelector('[data-action="move-left"], [data-action="move-right"]')).toBeNull();
 
         // Change the gate type through the inspector.
         const inspectorGateSelect = inspector.querySelector<HTMLSelectElement>('select[data-field="gate"]')!;
@@ -105,6 +181,7 @@ describe('App DOM smoke tests', () => {
         document.body.innerHTML = '<div id="app"></div>';
         const root = document.getElementById('app')!;
         new App(root);
+        clearProgram();
 
         const gateSelect = document.getElementById('gate-select') as HTMLSelectElement;
         gateSelect.value = 'H';
@@ -143,6 +220,7 @@ describe('App DOM smoke tests', () => {
         document.body.innerHTML = '<div id="app"></div>';
         const root = document.getElementById('app')!;
         new App(root);
+        clearProgram();
 
         const svg = document.getElementById('circuit')!;
         const gateSelect = document.getElementById('gate-select') as HTMLSelectElement;
@@ -192,6 +270,7 @@ describe('App DOM smoke tests', () => {
         document.body.innerHTML = '<div id="app"></div>';
         const root = document.getElementById('app')!;
         new App(root);
+        clearProgram();
 
         const svg = document.getElementById('circuit')!;
         const gateSelect = document.getElementById('gate-select') as HTMLSelectElement;
@@ -233,6 +312,7 @@ describe('App DOM smoke tests', () => {
         document.body.innerHTML = '<div id="app"></div>';
         const root = document.getElementById('app')!;
         new App(root);
+        clearProgram();
 
         const svg = document.getElementById('circuit')!;
         svg.getBoundingClientRect = () => ({
@@ -274,6 +354,7 @@ describe('App DOM smoke tests', () => {
         document.body.innerHTML = '<div id="app"></div>';
         const root = document.getElementById('app')!;
         new App(root);
+        clearProgram();
 
         const svg = document.getElementById('circuit')!;
         const gateSelect = document.getElementById('gate-select') as HTMLSelectElement;
@@ -304,6 +385,7 @@ describe('App DOM smoke tests', () => {
         document.body.innerHTML = '<div id="app"></div>';
         const root = document.getElementById('app')!;
         new App(root);
+        clearProgram();
 
         const svg = document.getElementById('circuit')!;
         svg.getBoundingClientRect = () => ({
@@ -343,6 +425,7 @@ describe('App DOM smoke tests', () => {
         document.body.innerHTML = '<div id="app"></div>';
         const root = document.getElementById('app')!;
         new App(root);
+        clearProgram();
 
         const svg = document.getElementById('circuit')!;
         svg.getBoundingClientRect = () => ({
@@ -390,6 +473,111 @@ describe('App DOM smoke tests', () => {
         );
         expect(document.querySelectorAll('#world .gate').length).toBe(1);
         expect(document.querySelector('#world .gate title')?.textContent).toContain('on q0, q2');
+    });
+
+    it('drags qubit labels to reorder qubits and drops outside to remove a qubit', () => {
+        document.body.innerHTML = '<div id="app"></div>';
+        const root = document.getElementById('app')!;
+        new App(root);
+
+        const svg = document.getElementById('circuit')!;
+        svg.getBoundingClientRect = () => ({
+            x: 0, y: 0, left: 0, top: 0, right: 2000, bottom: 2000, width: 2000, height: 2000,
+            toJSON: () => ({}),
+        }) as DOMRect;
+
+        const pointer = (type: string, clientX: number, clientY: number, pointerId: number): unknown =>
+            new window.PointerEvent(type, { bubbles: true, cancelable: true, clientX, clientY, button: 0, pointerId });
+        const dispatchOnWindow = (event: unknown): void => {
+            dispatchFromHappyDom(window as unknown as Element, event);
+        };
+        const titles = (): string[] =>
+            [...document.querySelectorAll('#world .gate title')].map((title) => title.textContent ?? '');
+        expect(titles()[0]).toContain('on q0');
+        expect(titles()[1]).toContain('on q0, q1');
+
+        // Drag q0 down onto the q1 row: qubits reorder (q0 -> q1, old q1 -> q0) and gates follow.
+        const handle0 = document.querySelector('#world [data-qubit-index="0"]')!;
+        dispatchFromHappyDom(handle0, pointer('pointerdown', 20, qubitY(0), 21));
+        dispatchOnWindow(pointer('pointermove', 20, qubitY(1), 21));
+        expect(document.getElementById('hint')!.textContent).toContain('Moving q0 to q1');
+        expect(document.querySelector('#world .wire.qubit-drop-target')).not.toBeNull();
+        expect(document.querySelector('#world .qubit-label.qubit-ghost')?.textContent).toBe('q0');
+        dispatchOnWindow(pointer('pointerup', 20, qubitY(1), 21));
+        expect(titles()[0]).toContain('on q1');
+        expect(titles()[1]).toContain('on q1, q0');
+
+        // Undo restores the original qubit order in one step.
+        dispatchFromHappyDom(document.getElementById('btn-undo')!, new window.MouseEvent('click', { bubbles: true }));
+        expect(titles()[0]).toContain('on q0');
+        expect(titles()[1]).toContain('on q0, q1');
+
+        // Drag q1 above the qubit rows: removes q1 and the gates using it.
+        const handle1 = document.querySelector('#world [data-qubit-index="1"]')!;
+        dispatchFromHappyDom(handle1, pointer('pointerdown', 20, qubitY(1), 23));
+        dispatchOnWindow(pointer('pointermove', 20, qubitY(0) - GEOMETRY.rowHeight, 23));
+        expect(document.getElementById('hint')!.classList.contains('danger')).toBe(true);
+        dispatchOnWindow(pointer('pointerup', 20, qubitY(0) - GEOMETRY.rowHeight, 23));
+        expect(document.getElementById('qubit-label')!.textContent).toBe('Qubits: 1');
+        expect(document.querySelectorAll('#world line.wire').length).toBe(1);
+        const remaining = titles();
+        expect(remaining.length).toBe(1);
+        expect(remaining[0]).toContain('H');
+        expect(remaining[0]).toContain('on q0');
+
+        // Removing a qubit is undoable too.
+        dispatchFromHappyDom(document.getElementById('btn-undo')!, new window.MouseEvent('click', { bubbles: true }));
+        expect(document.getElementById('qubit-label')!.textContent).toBe('Qubits: 2');
+        expect(titles().length).toBe(2);
+    });
+
+    it('shows many hidden very-low-probability outcomes as a note in results', () => {
+        document.body.innerHTML = '<div id="app"></div>';
+        const root = document.getElementById('app')!;
+
+        class NoteWorker {
+            static instances: NoteWorker[] = [];
+            listeners: Record<string, Array<(event: unknown) => void>> = {};
+            posted: Array<{ id: number }> = [];
+            constructor() {
+                NoteWorker.instances.push(this);
+            }
+            addEventListener(type: string, listener: (event: unknown) => void): void {
+                (this.listeners[type] ??= []).push(listener);
+            }
+            postMessage(message: unknown): void {
+                this.posted.push(message as { id: number });
+            }
+            terminate(): void { /* no-op */ }
+            emit(type: string, data: unknown): void {
+                for (const listener of this.listeners[type] ?? []) {
+                    listener({ data });
+                }
+            }
+        }
+
+        const previousWorker = (globalThis as { Worker?: unknown }).Worker;
+        (globalThis as { Worker?: unknown }).Worker = NoteWorker;
+        try {
+            new App(root);
+            clearProgram();
+            document.getElementById('btn-simulate')!.click();
+            const worker = NoteWorker.instances[0];
+            worker.emit('message', {
+                type: 'result',
+                id: worker.posted[0].id,
+                results: [{ probability: 1, values: [false, false] }],
+                operationsQuantity: 0,
+                simulatedOperations: 0,
+                durationMs: 1,
+                hiddenOutcomes: 37,
+            });
+            const results = document.getElementById('results')!;
+            expect(results.textContent).toContain('37 more possible outcomes');
+            expect(results.textContent).toContain('0.1%');
+        } finally {
+            (globalThis as { Worker?: unknown }).Worker = previousWorker;
+        }
     });
 
     it('shows the Simulate button in the editor, blocks with a cancelable dialog, and hides it for fresh results', () => {
@@ -462,6 +650,7 @@ describe('App DOM smoke tests', () => {
                 operationsQuantity: 2,
                 simulatedOperations: 2,
                 durationMs: 1,
+                hiddenOutcomes: 0,
             });
             expect(overlay.hidden).toBe(true);
             expect(document.getElementById('results')!.hidden).toBe(false);

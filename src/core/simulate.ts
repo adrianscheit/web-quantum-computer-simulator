@@ -1,6 +1,6 @@
 import { MAX_QUBITS, type Operation, type Result } from './domain.ts';
 import { gatesMap } from './gates.ts';
-import { applyGate, calcResults, emptyState, newState, type StateVector } from './state.ts';
+import { applyGate, calcResultsDetailed, emptyState, newState, type StateVector } from './state.ts';
 import { validateOperation } from './validate.ts';
 
 export interface SimulationOptions {
@@ -22,6 +22,8 @@ export interface SimulationOutput {
     simulatedOperations: number;
     canceled: boolean;
     durationMs: number;
+    /** Non-zero outcomes omitted from `results` because they are below the probability threshold. */
+    hiddenOutcomes: number;
 }
 
 /**
@@ -45,8 +47,30 @@ export const simulate = (options: SimulationOptions): SimulationOutput => {
         }
     }
 
-    let state: StateVector = newState(qubitsQuantity);
-    let scratch: StateVector = emptyState(qubitsQuantity);
+    // Only simulate qubits that are actually touched by an operation. Compact them into
+    // 0..compactQubits-1 (preserving ascending original order) and expand the results back
+    // afterwards, filling untouched qubits with their fixed |0> value. This avoids allocating
+    // and iterating over unused trailing and interior qubits.
+    const used = new Array<boolean>(qubitsQuantity).fill(false);
+    for (const operation of operations) {
+        for (const qi of operation.qi) {
+            used[qi] = true;
+        }
+    }
+    const compactIndex = new Map<number, number>();
+    for (let qubit = 0; qubit < used.length; ++qubit) {
+        if (used[qubit]) {
+            compactIndex.set(qubit, compactIndex.size);
+        }
+    }
+    const compactQubits = compactIndex.size;
+    const compactOperations: Operation[] = operations.map((operation) => ({
+        gn: operation.gn,
+        qi: operation.qi.map((qi) => compactIndex.get(qi)!),
+    }));
+
+    let state: StateVector = newState(compactQubits);
+    let scratch: StateVector = emptyState(compactQubits);
     let lastProgressTime = startTime;
     options.onProgress?.(0);
 
@@ -59,9 +83,10 @@ export const simulate = (options: SimulationOptions): SimulationOutput => {
                 simulatedOperations: completed,
                 canceled: true,
                 durationMs: now() - startTime,
+                hiddenOutcomes: 0,
             };
         }
-        const operation = operations[i];
+        const operation = compactOperations[i];
         const gate = gatesMap.get(operation.gn)!;
         applyGate(gate, operation.qi, state, scratch);
         const previous = state;
@@ -79,7 +104,18 @@ export const simulate = (options: SimulationOptions): SimulationOutput => {
         }
     }
 
-    const results = calcResults(state, qubitsQuantity);
+    const summary = calcResultsDetailed(state, compactQubits);
+    const expandValues = (values: readonly (boolean | undefined)[]): (boolean | undefined)[] => {
+        const expanded: (boolean | undefined)[] = new Array(qubitsQuantity).fill(false);
+        for (const [original, compact] of compactIndex) {
+            expanded[original] = values[compact];
+        }
+        return expanded;
+    };
+    const results: Result[] = summary.results.map((result) => ({
+        probability: result.probability,
+        values: expandValues(result.values),
+    }));
     options.onProgress?.(1);
     return {
         results,
@@ -87,5 +123,6 @@ export const simulate = (options: SimulationOptions): SimulationOutput => {
         simulatedOperations: completed,
         canceled: false,
         durationMs: now() - startTime,
+        hiddenOutcomes: summary.hiddenOutcomes,
     };
 };

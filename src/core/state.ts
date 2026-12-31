@@ -96,12 +96,13 @@ export const applyGate = (gate: Gate, qi: number[], input: StateVector, output: 
  * Aggregate measurement outcomes from a state vector.
  * Preserves legacy behavior: drops zero-probability states, prepends a synthetic probability-1
  * row holding qubits that are constant across all outcomes, filters <= threshold, sorts descending.
+ * Also reports how many non-zero outcomes were hidden by the threshold.
  */
-export const calcResults = (
+export const calcResultsDetailed = (
     state: StateVector,
     qubitsQuantity: number,
     minProbability: number = MIN_RESULT_PROBABILITY,
-): Result[] => {
+): { results: Result[]; hiddenOutcomes: number } => {
     const allResults: Result[] = [];
     for (let i = 0; i < state.re.length; ++i) {
         const probability = state.re[i] * state.re[i] + state.im[i] * state.im[i];
@@ -109,6 +110,7 @@ export const calcResults = (
             allResults.push({ probability, values: getQubitsValues(i, qubitsQuantity) });
         }
     }
+    const hiddenOutcomes = allResults.filter((result) => result.probability <= minProbability).length;
     if (allResults.length > 1) {
         const constantValues: (boolean | undefined)[] = [...allResults[0].values];
         for (let i = 0; i < constantValues.length; ++i) {
@@ -123,7 +125,17 @@ export const calcResults = (
             allResults.unshift({ probability: 1, values: constantValues });
         }
     }
-    return allResults
-        .filter((result) => result.probability > minProbability)
-        .sort((a, b) => b.probability - a.probability);
+    return {
+        results: allResults
+            .filter((result) => result.probability > minProbability)
+            .sort((a, b) => b.probability - a.probability),
+        hiddenOutcomes,
+    };
 };
+
+/** Aggregate measurement outcomes as a sorted list (see `calcResultsDetailed`). */
+export const calcResults = (
+    state: StateVector,
+    qubitsQuantity: number,
+    minProbability: number = MIN_RESULT_PROBABILITY,
+): Result[] => calcResultsDetailed(state, qubitsQuantity, minProbability).results;

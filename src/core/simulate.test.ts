@@ -101,5 +101,38 @@ describe('simulate', () => {
     it('runs an empty circuit and leaves all qubits |0>', () => {
         const output = simulate({ operations: [], qubitsQuantity: 2 });
         expect(output.results).toEqual([{ probability: 1, values: [false, false] }]);
+        expect(output.hiddenOutcomes).toBe(0);
+    });
+
+    it('skips qubits without operations and fills them back as fixed 0', () => {
+        // Only q2 is used; the other 19 qubits must not grow the state space but still appear in results.
+        const output = simulate({ operations: [{ gn: 'H', qi: [2] }], qubitsQuantity: 20 });
+        expect(output.results.length).toBe(2);
+        expect(output.results.every((result) => result.values.length === 20)).toBe(true);
+        for (const result of output.results) {
+            expect(result.probability).toBeCloseTo(0.5, 6);
+            expect(result.values[2]).not.toBeUndefined();
+            expect(result.values.filter((value, qubit) => qubit !== 2).every((value) => value === false)).toBe(true);
+        }
+        // Interior unused qubits are also skipped and fixed at 0: Bell pair across original q0 and q2.
+        const interior = simulate({
+            operations: [{ gn: 'H', qi: [2] }, { gn: 'CX', qi: [2, 0] }],
+            qubitsQuantity: 5,
+        });
+        expect(interior.results.length).toBe(2);
+        for (const result of interior.results) {
+            expect(result.values.length).toBe(5);
+            expect(result.values[0]).toBe(result.values[2]);
+            expect(result.values[1]).toBe(false);
+            expect(result.values[3]).toBe(false);
+            expect(result.values[4]).toBe(false);
+        }
+    });
+
+    it('reports outcomes hidden by the low-probability threshold', () => {
+        const operations: Operation[] = Array.from({ length: 11 }, (_, qubit) => ({ gn: 'H' as const, qi: [qubit] }));
+        const output = simulate({ operations, qubitsQuantity: 11 });
+        expect(output.results.length).toBe(0);
+        expect(output.hiddenOutcomes).toBe(2048);
     });
 });

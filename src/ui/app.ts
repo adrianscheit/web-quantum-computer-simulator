@@ -1,4 +1,4 @@
-import { MAX_QUBITS, type GateName, type Operation, type Result } from '../core/domain.ts';
+import { MAX_QUBITS, MIN_RESULT_PROBABILITY, type GateName, type Operation, type Result } from '../core/domain.ts';
 import { GATES, gatesMap } from '../core/gates.ts';
 import { validateProgram, type ValidatedOperation } from '../core/validate.ts';
 import { EXAMPLES } from '../io/examples.ts';
@@ -22,6 +22,7 @@ interface SimulationResultData {
     operationsQuantity: number;
     simulatedOperations: number;
     durationMs: number;
+    hiddenOutcomes: number;
     qubitsQuantity: number;
     usedQubits: boolean[];
 }
@@ -59,6 +60,16 @@ interface GateDragState {
     qubits: number;
     moved: boolean;
     preview?: GateDragPreview;
+}
+
+interface QubitDragState {
+    pointerId: number;
+    from: number;
+    startClientX: number;
+    startClientY: number;
+    moved: boolean;
+    target?: number;
+    remove?: boolean;
 }
 
 interface PlacementPreview {
@@ -112,6 +123,10 @@ export class App {
     private placementArgs: number[] = [];
     private suppressGateClick = false;
     private gateDrag: GateDragState | undefined;
+    private qubitDrag: QubitDragState | undefined;
+    private qubitDragListeners:
+        | { move: (event: PointerEvent) => void; up: (event: PointerEvent) => void; cancel: (event: PointerEvent) => void }
+        | undefined;
     private placementPreview: PlacementPreview | undefined;
     private gateDragListeners:
         | { move: (event: PointerEvent) => void; up: (event: PointerEvent) => void; cancel: (event: PointerEvent) => void }
@@ -137,9 +152,17 @@ export class App {
         });
         this.bindEvents();
         this.store.subscribe(() => this.handleStoreChange());
-        this.initializeProgram();
+        const autoSimulate = this.initializeProgram();
         this.updateHint();
         requestAnimationFrame(() => this.fitView());
+        if (autoSimulate && this.canUseWorker()) {
+            this.simulate();
+        }
+    }
+
+    private canUseWorker(): boolean {
+        return typeof window !== 'undefined'
+            && typeof (window as unknown as { Worker?: unknown }).Worker === 'function';
     }
 
     private documentState(): ProgramDocument {
@@ -193,30 +216,52 @@ export class App {
         }
     }
 
-    private initializeProgram(): void {
+    /** Loads a shared/saved program or the default Bell example. Returns true for the default example. */
+    private initializeProgram(): boolean {
         const hash = window.location.hash;
         const shared = decodeShareHash(hash);
+        let loaded = false;
+        let autoSimulate = false;
         if (shared) {
             try {
                 this.store.loadProgram(shared, true);
                 history.replaceState(null, '', window.location.pathname + window.location.search);
                 this.showToast('Loaded shared circuit');
+                loaded = true;
             } catch (error) {
                 this.showToast(`Invalid share link: ${errorMessage(error)}`);
             }
-        } else if (this.persistEnabled) {
+        }
+        if (!loaded && this.persistEnabled) {
             const saved = loadSavedProgram();
             if (saved) {
                 try {
                     this.store.loadProgram(parseProgramJson(saved), true);
+                    loaded = true;
                 } catch {
                     clearSavedProgram();
                     this.persistEnabled = false;
                 }
             }
         }
+        if (!loaded) {
+            const example = EXAMPLES.find((item) => item.id === 'bell') ?? EXAMPLES[0];
+            if (example) {
+                try {
+                    this.store.loadProgram({
+                        version: 2,
+                        qubits: example.qubits,
+                        operations: example.operations.map((operation) => ({ gn: operation.gn, qi: [...operation.qi] })),
+                    }, true);
+                    autoSimulate = true;
+                } catch {
+                    // Keep the empty default program if the example somehow fails to load.
+                }
+            }
+        }
         byId<HTMLInputElement>('chk-persist').checked = this.persistEnabled;
         this.renderAll();
+        return autoSimulate;
     }
 
     private handleStoreChange(): void {
@@ -266,6 +311,9 @@ export class App {
             qubitResults: freshResult
                 ? summarizeQubitResults(freshResult.results, state.qubits)
                 : undefined,
+            qubitDrag: this.qubitDrag?.moved
+                ? { from: this.qubitDrag.from, to: this.qubitDrag.target, remove: this.qubitDrag.remove }
+                : undefined,
         });
         this.renderToolbar(state);
         this.renderGatePicker();
@@ -308,7 +356,16 @@ export class App {
     private updateHint(): void {
         const hint = byId('hint');
         hint.classList.remove('danger');
-        if (this.gateDrag?.preview?.remove) {
+        if (this.qubitDrag?.moved) {
+            if (this.qubitDrag.remove) {
+                hint.textContent = `Release outside the qubit rows to remove q${this.qubitDrag.from} — move back onto a row to keep it.`;
+                hint.classList.add('active', 'danger');
+            } else {
+                const target = this.qubitDrag.target ?? this.qubitDrag.from;
+                hint.textContent = `Moving q${this.qubitDrag.from} to q${target} — release outside the qubit rows to remove it.`;
+                hint.classList.add('active');
+            }
+        } else if (this.gateDrag?.preview?.remove) {
             hint.textContent = 'Release outside the circuit to remove this gate — move back onto a wire to keep it.';
             hint.classList.add('active', 'danger');
         } else if (this.gateDrag && this.gateDrag.original.qi.length > 1) {
@@ -329,8 +386,8 @@ export class App {
             hint.classList.add('active');
         } else {
             hint.textContent = 'Choose a gate above, then click a wire to place it (multi-qubit gates: click '
-                + 'each qubit in order). Drag gates to move them (drag off the circuit to delete) · drag '
-                + 'background to pan · scroll to zoom.';
+                + 'each qubit in order). Drag gates or qubit labels to move them (drag off the circuit to '
+                + 'delete) · drag background to pan · scroll to zoom.';
             hint.classList.remove('active');
         }
     }
@@ -383,15 +440,13 @@ export class App {
         panel.hidden = false;
         panel.innerHTML = `
             <div class="panel-head">
-                <strong>Operation #${index + 1}</strong>
+                <strong>Gate</strong>
                 <button type="button" class="icon-btn" data-action="close" aria-label="Close">✕</button>
             </div>
-            <label class="field"><span>Gate</span><select data-field="gate">${gateOptions}</select></label>
+            <label class="field"><span>Type</span><select data-field="gate">${gateOptions}</select></label>
             ${rows}
             ${error}
             <div class="row-buttons">
-                <button type="button" data-action="move-left"${index === 0 ? ' disabled' : ''}>← Earlier</button>
-                <button type="button" data-action="move-right"${index === state.operations.length - 1 ? ' disabled' : ''}>Later →</button>
                 <button type="button" data-action="delete" class="danger">Delete</button>
             </div>
         `;
@@ -444,6 +499,12 @@ export class App {
         }).join('');
         const opLabel = `${data.operationsQuantity} op${data.operationsQuantity === 1 ? '' : 's'}`;
         const qubitLabel = `${data.qubitsQuantity} qubit${data.qubitsQuantity === 1 ? '' : 's'}`;
+        const hiddenOutcomes = data.hiddenOutcomes ?? 0;
+        const hiddenNote = hiddenOutcomes > 0
+            ? `<p class="muted results-note">There are ${hiddenOutcomes} more possible outcome${hiddenOutcomes === 1 ? '' : 's'} `
+                + `with very low probability (below ${formatProbability(MIN_RESULT_PROBABILITY)}); `
+                + `they are hidden from the table.</p>`
+            : '';
         panel.innerHTML = `
             <div class="panel-head">
                 <strong>Results</strong>
@@ -456,6 +517,7 @@ export class App {
                     <tbody>${bodyRows || '<tr><td class="muted">No outcomes</td></tr>'}</tbody>
                 </table>
             </div>
+            ${hiddenNote}
         `;
     }
 
@@ -578,6 +640,7 @@ export class App {
             this.renderAll();
         });
         this.svg.addEventListener('pointerdown', (event) => this.handleGatePointerDown(event));
+        this.svg.addEventListener('pointerdown', (event) => this.handleQubitPointerDown(event));
         this.svg.addEventListener('pointermove', (event) => this.handlePlacementHover(event));
         this.svg.addEventListener('pointerleave', () => this.clearPlacementPreview());
 
@@ -597,10 +660,6 @@ export class App {
             }
             if (action === 'delete') {
                 this.deleteSelected();
-            } else if (action === 'move-left') {
-                this.moveSelected(-1);
-            } else if (action === 'move-right') {
-                this.moveSelected(1);
             }
         });
         byId('inspector').addEventListener('change', (event) => this.handleInspectorChange(event));
@@ -784,7 +843,7 @@ export class App {
     }
 
     private handleGatePointerDown(event: PointerEvent): void {
-        if (event.button !== 0 || this.gateDrag) {
+        if (event.button !== 0 || this.gateDrag || this.qubitDrag) {
             return;
         }
         const target = event.target as Element | null;
@@ -973,6 +1032,113 @@ export class App {
         this.gateDragListeners = undefined;
     }
 
+    private handleQubitPointerDown(event: PointerEvent): void {
+        if (event.button !== 0 || this.gateDrag || this.qubitDrag) {
+            return;
+        }
+        const target = event.target as Element | null;
+        const handle = target?.closest('[data-qubit-index]');
+        if (!handle) {
+            return;
+        }
+        const from = Number(handle.getAttribute('data-qubit-index'));
+        const state = this.store.getState();
+        if (!Number.isInteger(from) || from < 0 || from >= state.qubits) {
+            return;
+        }
+        this.activeGate = undefined;
+        this.placementArgs = [];
+        this.placementPreview = undefined;
+        this.qubitDrag = {
+            pointerId: event.pointerId,
+            from,
+            startClientX: event.clientX,
+            startClientY: event.clientY,
+            moved: false,
+        };
+        this.renderAll();
+        const move = (moveEvent: PointerEvent): void => this.handleQubitPointerMove(moveEvent);
+        const up = (upEvent: PointerEvent): void => this.finishQubitDrag(upEvent, false);
+        const cancel = (cancelEvent: PointerEvent): void => this.finishQubitDrag(cancelEvent, true);
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', up);
+        window.addEventListener('pointercancel', cancel);
+        this.qubitDragListeners = { move, up, cancel };
+    }
+
+    private handleQubitPointerMove(event: PointerEvent): void {
+        const drag = this.qubitDrag;
+        if (!drag || event.pointerId !== drag.pointerId) {
+            return;
+        }
+        const dx = event.clientX - drag.startClientX;
+        const dy = event.clientY - drag.startClientY;
+        if (!drag.moved && Math.hypot(dx, dy) < 5) {
+            return;
+        }
+        drag.moved = true;
+        const state = this.store.getState();
+        const world = this.panZoom.screenToWorld(event.clientX, event.clientY);
+        const rawRow = Math.round((world.y - GEOMETRY.top) / GEOMETRY.rowHeight);
+        const valid = this.isPointInsideSvg(event.clientX, event.clientY)
+            && rawRow >= 0
+            && rawRow < state.qubits;
+        const previous = { target: drag.target, remove: drag.remove };
+        if (valid) {
+            drag.target = rawRow;
+            drag.remove = false;
+        } else {
+            drag.target = undefined;
+            drag.remove = true;
+        }
+        if (previous.target === drag.target && previous.remove === drag.remove) {
+            return;
+        }
+        this.renderAll();
+    }
+
+    private finishQubitDrag(event: PointerEvent, canceled: boolean): void {
+        const drag = this.qubitDrag;
+        if (!drag || event.pointerId !== drag.pointerId) {
+            return;
+        }
+        this.detachQubitDragListeners();
+        this.qubitDrag = undefined;
+        if (canceled || !drag.moved) {
+            if (drag.moved) {
+                this.renderAll();
+            }
+            return;
+        }
+        if (drag.remove) {
+            const removedOps = this.store.getState().operations.filter((operation) => operation.qi.includes(drag.from)).length;
+            this.selectedIndex = undefined;
+            if (this.attempt(() => {
+                this.store.removeQubitAt(drag.from);
+            })) {
+                const opsNote = removedOps > 0
+                    ? ` and removed ${removedOps} gate${removedOps === 1 ? '' : 's'} using it`
+                    : '';
+                this.showToast(`Removed q${drag.from}${opsNote} — dropped outside the qubit rows`);
+            }
+        } else if (drag.target !== undefined && drag.target !== drag.from) {
+            const target = drag.target;
+            this.attempt(() => this.store.moveQubit(drag.from, target));
+        }
+        this.renderAll();
+    }
+
+    private detachQubitDragListeners(): void {
+        if (!this.qubitDragListeners) {
+            return;
+        }
+        const { move, up, cancel } = this.qubitDragListeners;
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        window.removeEventListener('pointercancel', cancel);
+        this.qubitDragListeners = undefined;
+    }
+
     private handleInspectorChange(event: Event): void {
         const target = event.target as HTMLSelectElement | null;
         if (!target?.dataset.field || this.selectedIndex === undefined) {
@@ -1024,23 +1190,6 @@ export class App {
         const index = this.selectedIndex;
         this.selectedIndex = undefined;
         this.attempt(() => this.store.removeOperation(index));
-    }
-
-    private moveSelected(delta: number): void {
-        if (this.selectedIndex === undefined) {
-            return;
-        }
-        const from = this.selectedIndex;
-        const to = from + delta;
-        const length = this.store.getState().operations.length;
-        if (to < 0 || to >= length) {
-            return;
-        }
-        const previous = this.selectedIndex;
-        this.selectedIndex = to;
-        if (!this.attempt(() => this.store.moveOperation(from, to))) {
-            this.selectedIndex = previous;
-        }
     }
 
     private undo(): void {
@@ -1360,16 +1509,6 @@ export class App {
                 event.preventDefault();
                 this.deleteSelected();
             }
-            return;
-        }
-        if (event.key === 'ArrowLeft' && this.selectedIndex !== undefined) {
-            event.preventDefault();
-            this.moveSelected(-1);
-            return;
-        }
-        if (event.key === 'ArrowRight' && this.selectedIndex !== undefined) {
-            event.preventDefault();
-            this.moveSelected(1);
             return;
         }
         if (event.key === '+' || event.key === '=') {

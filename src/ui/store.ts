@@ -190,6 +190,57 @@ export class ProgramStore {
         this.commit({ qubits: last, operations: this.state.operations });
     }
 
+    /**
+     * Reorder qubits: move the qubit at `from` to row `to`, shifting the qubits in between,
+     * and remap every operation's qubit indexes accordingly in one undo step.
+     */
+    moveQubit(from: number, to: number): void {
+        const { qubits, operations } = this.state;
+        if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < 0 || from >= qubits || to >= qubits) {
+            throw new Error(`Invalid qubit move: ${from} -> ${to}`);
+        }
+        if (from === to) {
+            return;
+        }
+        const remap = (qubit: number): number => {
+            if (qubit === from) {
+                return to;
+            }
+            if (from < to) {
+                return qubit > from && qubit <= to ? qubit - 1 : qubit;
+            }
+            return qubit >= to && qubit < from ? qubit + 1 : qubit;
+        };
+        const nextOperations = operations.map((operation) => ({
+            gn: operation.gn,
+            qi: operation.qi.map(remap),
+        }));
+        this.commit({ qubits, operations: nextOperations });
+    }
+
+    /**
+     * Remove the qubit at `index`, dropping operations that use it and shifting higher qubit
+     * indexes down by one. Returns the number of removed operations (in one undo step).
+     */
+    removeQubitAt(index: number): number {
+        const { qubits, operations } = this.state;
+        if (qubits <= 1) {
+            throw new Error('At least one qubit is required');
+        }
+        if (!Number.isInteger(index) || index < 0 || index >= qubits) {
+            throw new Error(`Invalid qubit index: ${index}`);
+        }
+        const removed = operations.filter((operation) => operation.qi.includes(index)).length;
+        const nextOperations = operations
+            .filter((operation) => !operation.qi.includes(index))
+            .map((operation) => ({
+                gn: operation.gn,
+                qi: operation.qi.map((qubit) => (qubit > index ? qubit - 1 : qubit)),
+            }));
+        this.commit({ qubits: qubits - 1, operations: nextOperations });
+        return removed;
+    }
+
     undo(): void {
         const previous = this.undoStack.pop();
         if (!previous) {

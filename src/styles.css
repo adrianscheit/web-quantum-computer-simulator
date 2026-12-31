@@ -261,6 +261,42 @@ button.danger {
     opacity: 0.65;
 }
 
+.qubit-handle {
+    cursor: grab;
+}
+
+.qubit-handle:active {
+    cursor: grabbing;
+}
+
+.wire.qubit-dragging {
+    opacity: 0.3;
+}
+
+.wire.qubit-drop-target {
+    stroke: var(--primary);
+    stroke-width: 3;
+}
+
+.qubit-label.dragging {
+    opacity: 0.25;
+}
+
+.qubit-label.removing {
+    fill: var(--danger);
+    opacity: 0.55;
+}
+
+.qubit-label.qubit-ghost {
+    fill: var(--primary);
+    opacity: 0.85;
+    pointer-events: none;
+}
+
+.results-note {
+    margin: 8px 0 0;
+}
+
 .io-label {
     pointer-events: none;
     user-select: none;
