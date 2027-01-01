@@ -95,6 +95,10 @@ export class PanZoom {
         this.apply();
     }
 
+    private setPanning(panning: boolean): void {
+        this.svg.classList.toggle('panning', panning);
+    }
+
     private listen(target: EventTarget, type: string, handler: EventListener, options?: AddEventListenerOptions): void {
         target.addEventListener(type, handler, options);
         this.cleanup.push(() => target.removeEventListener(type, handler, options));
@@ -121,6 +125,7 @@ export class PanZoom {
             // Pointer capture is best-effort.
         }
         this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        this.setPanning(true);
         if (this.pointers.size === 1) {
             this.dragStart = {
                 x: event.clientX,
@@ -195,6 +200,7 @@ export class PanZoom {
             this.dragStart = undefined;
             this.pinchStart = undefined;
             this.moved = false;
+            this.setPanning(false);
             if (wasSinglePointer && !wasMoved) {
                 this.options.onBackgroundClick?.(event.clientX, event.clientY);
             }

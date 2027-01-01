@@ -983,6 +983,7 @@ export class App {
         window.addEventListener('pointerup', up);
         window.addEventListener('pointercancel', cancel);
         this.gateDragListeners = { move, up, cancel };
+        this.svg.classList.add('dragging-active');
     }
 
     private isPointInsideSvg(clientX: number, clientY: number): boolean {
@@ -1114,6 +1115,7 @@ export class App {
         window.removeEventListener('pointerup', up);
         window.removeEventListener('pointercancel', cancel);
         this.gateDragListeners = undefined;
+        this.svg.classList.remove('dragging-active');
     }
 
     private handleQubitPointerDown(event: PointerEvent): void {
@@ -1148,6 +1150,7 @@ export class App {
         window.addEventListener('pointerup', up);
         window.addEventListener('pointercancel', cancel);
         this.qubitDragListeners = { move, up, cancel };
+        this.svg.classList.add('dragging-active');
     }
 
     private handleQubitPointerMove(event: PointerEvent): void {
@@ -1239,6 +1242,7 @@ export class App {
         window.removeEventListener('pointerup', up);
         window.removeEventListener('pointercancel', cancel);
         this.qubitDragListeners = undefined;
+        this.svg.classList.remove('dragging-active');
     }
 
     private handleInspectorChange(event: Event): void {

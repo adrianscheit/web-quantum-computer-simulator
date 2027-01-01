@@ -232,6 +232,18 @@ button.danger {
     cursor: grabbing;
 }
 
+/* Panning: keep the grabbing cursor even when the pointer travels over gates or labels. */
+#circuit.panning,
+#circuit.panning * {
+    cursor: grabbing !important;
+}
+
+/* Dragging a gate or qubit: keep the grabbing cursor while the pointer leaves the item. */
+#circuit.dragging-active,
+#circuit.dragging-active * {
+    cursor: grabbing !important;
+}
+
 /* A gate is armed: clicking a wire places it. */
 #circuit.placement-active,
 #circuit.placement-active .wire {
@@ -239,7 +251,7 @@ button.danger {
 }
 
 .gate {
-    cursor: grab;
+    cursor: pointer;
 }
 
 .gate:hover {
@@ -277,7 +289,7 @@ button.danger {
 }
 
 .qubit-handle {
-    cursor: grab;
+    cursor: pointer;
 }
 
 .qubit-handle:active,
