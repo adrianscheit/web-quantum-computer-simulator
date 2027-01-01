@@ -43,6 +43,26 @@ describe('ProgramStore', () => {
         expect(store.getState().operations).toEqual([]);
     });
 
+    it('does not copy comments when complementing the program', () => {
+        const store = new ProgramStore();
+        store.loadProgram({
+            version: 2,
+            qubits: 2,
+            operations: [
+                { gn: 'COMMENT', qi: [0], text: 'note' },
+                { gn: 'H', qi: [0] },
+                { gn: 'COMMENT_ALL', qi: [], text: 'all' },
+                { gn: 'CX', qi: [0, 1] },
+            ],
+        }, true);
+        store.complement();
+        expect(store.getState().operations.map((op) => op.gn)).toEqual([
+            'COMMENT', 'H', 'COMMENT_ALL', 'CX', 'CX', 'H',
+        ]);
+        expect(store.getState().operations[0].text).toBe('note');
+        expect(store.getState().operations[2].text).toBe('all');
+    });
+
     it('manages qubit count and refuses to remove qubits in use', () => {
         const store = new ProgramStore();
         load(store, [{ gn: 'CX', qi: [0, 1] }], 2);

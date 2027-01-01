@@ -1,4 +1,5 @@
 import { cloneOperation, MAX_QUBITS, type Operation } from '../core/domain.ts';
+import { gatesMap } from '../core/gates.ts';
 import type { ProgramDocument } from '../io/program.ts';
 
 export interface ProgramState {
@@ -154,9 +155,12 @@ export class ProgramStore {
         this.commit({ qubits, operations });
     }
 
-    /** Append the reversed program (self-inverse circuit shortcut from the legacy app). */
+    /** Append the reversed program (self-inverse circuit shortcut from the legacy app); comments are not copied. */
     complement(): void {
-        const reversed = [...this.state.operations].reverse().map(cloneOperation);
+        const reversed = [...this.state.operations]
+            .reverse()
+            .filter((operation) => !gatesMap.get(operation.gn)?.comment)
+            .map(cloneOperation);
         this.commit({ qubits: this.state.qubits, operations: [...this.state.operations, ...reversed] });
     }
 
